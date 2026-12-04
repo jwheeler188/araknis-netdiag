@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+# never commit site data or saved logins
+sites/
+credentials.json
+switches.json
+*.zip
