@@ -72,6 +72,10 @@ class UI:
             try:
                 a = input(f"{prompt}{d}: ").strip()
             except EOFError:
+                # Input piped in from a file or another program has run out.
+                if default is None and not allow_blank:
+                    print()
+                    raise SystemExit("Input ended before this question was answered: " + prompt)
                 a = ""
             if not a and default is not None:
                 return str(default)
@@ -79,10 +83,14 @@ class UI:
                 return a
 
     def ask_int(self, prompt, default=None, lo=None, hi=None):
+        tries = 0
         while True:
             a = self.ask(prompt, default)
             if a.isdigit() and (lo is None or int(a) >= lo) and (hi is None or int(a) <= hi):
                 return int(a)
+            tries += 1
+            if tries > 20 and not sys.stdin.isatty():
+                raise SystemExit("Too many invalid answers in piped input: " + prompt)
             rng = f" between {lo} and {hi}" if lo is not None and hi is not None else ""
             self.warn(f"Please type a number{rng}.")
 

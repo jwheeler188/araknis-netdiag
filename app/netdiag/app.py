@@ -12,6 +12,10 @@ from .ui import UI, table, strip_ansi
 
 ui = UI()
 
+# Shown on the screens that are still being perfected (see README: "Beta").
+BETA_NOTE = ("Beta " + __version__ + ": the analysis and the apply-plan screens are still being perfected.\n"
+             "Check each finding and every command yourself before you apply anything.")
+
 
 # ===================================================================== start-up
 def pick_working_folder():
@@ -460,7 +464,7 @@ def analyse(site, st, snap, un):
 def write_report(site, st, snap, un):
     topo, F = analyse(site, st, snap, un)
     rows = analysis.stp_summary_rows(snap, topo)
-    lines = [f"{site.name} - network check from backup {st}", "=" * 70, "",
+    lines = [f"{site.name} - network check from backup {st}", "=" * 70, BETA_NOTE, "",
              "SPANNING TREE", table(rows, [("switch", "Switch"), ("role", "Role"), ("priority", "Prio"),
                                            ("tc_count", "Topology changes"), ("rate", "Rate"),
                                            ("since", "Last change"), ("root_changes", "Root changes"),
@@ -584,7 +588,8 @@ def show_findings(site):
         return
     counts = {s: sum(1 for f in F if f["severity"] == s) for s in analysis.SEV_ORDER}
     out = [f"{counts['HIGH']} high, {counts['MEDIUM']} medium, {counts['LOW']} low, {counts['INFO']} for information",
-           "Sorted by severity, then most recent first. Times are this computer's local time.", ""]
+           "Sorted by severity, then most recent first. Times are this computer's local time.",
+           ui.yellow(BETA_NOTE), ""]
     col = {"HIGH": ui.red, "MEDIUM": ui.yellow, "LOW": ui.blue, "INFO": ui.dim}
     for f in F:
         out.append(col[f["severity"]](f"[{f['severity']}] {f['id']}  {f['switch'] or 'network'}"
@@ -631,6 +636,7 @@ def approve_fixes(site):
             cands.append(dict(x, why=f["title"], finding=f["id"], severity=f["severity"]))
     ui.clear()
     ui.header("REVIEW SUGGESTED FIXES", "Approving only adds them to the apply plan. Nothing is sent to a switch here.")
+    ui.warn(BETA_NOTE)
     if not cands:
         ui.ok("There are no automatic fixes to approve. (Some findings need a person to decide - see the problem check.)")
         ui.pause()
@@ -865,6 +871,7 @@ def review_plan(site):
     ui.clear()
     ui.header("APPLY PLAN", [f"Approved by: {plan.get('approved_by', '-')}   last updated: {plan.get('updated', '-')}",
                              f"Based on backup: {plan.get('based_on_backup', '-')}"])
+    ui.warn(BETA_NOTE)
     if not plan["items"]:
         ui.say("The plan is empty. Approve suggested fixes in Diagnostics > 5, or add one by hand (option 4).")
     for i in plan["items"]:
@@ -886,6 +893,7 @@ def dry_run(site):
     topo = analysis.build_topology(snap) if snap else {"uplinks": {}}
     ui.clear()
     ui.header("DRY RUN - exact commands (nothing is sent)")
+    ui.warn(BETA_NOTE)
     if not pend:
         ui.say("Nothing approved in the plan.")
     for sw in site.switches:
@@ -931,6 +939,7 @@ def apply_plan(site):
     sws = [s for s in site.switches if any(i["switch"] == s["name"] for i in pend)]
     ui.clear()
     ui.header("APPLY THE PLAN")
+    ui.warn(BETA_NOTE)
     for i, s in enumerate(sws, 1):
         n = sum(1 for it in pend if it["switch"] == s["name"])
         ui.say(f"  {i}. {s['name']} ({s['ip']}) - {n} change(s)")
@@ -1156,6 +1165,10 @@ def vpn_menu(work):
 
 # ===================================================================== help
 HELP = """HOW TO USE THIS TOOL
+
+BETA: the problem check, the suggested fixes and the apply plan are still being perfected.
+Treat findings as pointers, and check the plan and the exact commands (Actions > 2) yourself
+before you apply anything. To script the menus from a terminal, see README.txt section 7.
 
 The usual order:
   1. Main menu > 1 Site setup: enter how many switches, their IP addresses and logins,

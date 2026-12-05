@@ -1,5 +1,19 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 1.0
-==========================================
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.1b (beta)
+=====================================================
+
+BETA: PLEASE READ
+  This is an early beta. Backups, the spanning-tree summary, the port view and monitor
+  mode are working well. The ANALYSIS (Diagnostics > 4 "Check for problems" and
+  Diagnostics > 5 "Review suggested fixes") and the NETWORK / APPLY PLAN screens
+  (Actions > 1-3) are still being perfected:
+    * a finding can be wrong, missing or ranked too high or too low,
+    * a suggested fix may not be the right fix for your network.
+  Treat the findings as pointers, not verdicts. Check the plan and the exact commands
+  (Actions > 2, dry run) yourself before you apply anything, and keep a config backup
+  exported from each switch's web page or OvrC. Please report anything that looks wrong.
+
+Screenshots of every main screen are in the "screenshots" folder (made with a demo site
+and made-up switches).
 
 A menu-driven tool for checking Araknis switch networks for spanning-tree and VLAN
 problems, the usual cause of AV-over-IP dropouts and devices that randomly go offline.
@@ -152,7 +166,78 @@ hand instead, open the .ovpn file in a text editor and add those two lines near 
 (above the <ca> section).
 
 
-7. WHERE YOUR FILES ARE
+7. ADVANCED: DRIVING IT FROM THE TERMINAL
+-----------------------------------------
+The tool reads every answer as an ordinary line of text, so you can pipe or script the
+menu answers in, for example to take a backup every night. Each line answers the next
+question, exactly as if you had typed it and pressed Enter.
+
+Run the installed copy directly (the START HERE launchers ask their own question first):
+  Mac / Linux:  "<working folder>/program/.venv/bin/python" "<working folder>/program/netdiag.py"
+  Windows:      "<working folder>\program\.venv\Scripts\python.exe" "<working folder>\program\netdiag.py"
+Below, PY stands for the first part and NETDIAG for the second.
+
+Example: back up every switch of the first site, without showing the problem check:
+  printf '1\n1\n2\n1\nn\n\nb\nq\n' | "$PY" "$NETDIAG" > backup-log.txt
+The answers, in order:
+  1   use the saved working folder     (start-up menu)
+  1   the first site in the list       (site menu; sites are listed by name)
+  2   Diagnostics
+  1   Back up configuration and logs
+  n   "Show the problem check now?"    (only asked if at least one switch was read)
+  ""  Press Enter to continue
+  b   back to the main menu
+  q   quit
+
+The same thing as a here-document, which is easier to read and edit:
+  "$PY" "$NETDIAG" > backup-log.txt <<'ANSWERS'
+  1
+  1
+  2
+  1
+  n
+
+  b
+  q
+  ANSWERS
+
+Other useful paths: 2 = spanning-tree summary, 4 = problem check (both followed by an
+empty line for "Press Enter"). Every run also writes its report to the site's reports
+folder, so you can read the result there.
+
+What to watch for
+  * Run it once by hand first and write down the questions it asks. The order changes
+    with what's on disk: if no working folder is saved yet, the first question is the
+    folder path instead of the start-up menu; if a backup fails for every switch, the
+    "Show the problem check now?" question is skipped.
+  * Menus ignore anything that isn't an option and ask again, so a spare blank line is
+    harmless there. A question with a default (shown in [brackets]) takes the default on
+    an empty line.
+  * When the input runs out: a menu quits (or goes back), a question with a default takes
+    the default, yes/no questions take their default, and a question with no default
+    stops the program with "Input ended before this question was answered: ...".
+  * Passwords: the password prompt does NOT read from the pipe when you run it in a
+    terminal (Mac/Linux read it straight from the keyboard; Windows always does). So
+    don't put the password in your answers: it would be taken as the answer to the next
+    question. For unattended runs, let the tool save the passwords for that site
+    (Site setup), so it doesn't ask. Only when there is no terminal at all (cron,
+    a scheduled task) does Mac/Linux read the password line from the pipe, with a
+    warning that it may be echoed.
+  * Send the output to a file or another program (> file, | tee file, | less). When the
+    output goes to the screen, long screens stop at "Enter = more, Q = stop" and each of
+    those stops uses up one of your answer lines. When the output isn't a screen, colours,
+    screen clearing and the "more" stops are all turned off (NO_COLOR=1 also turns colours
+    off). The screen width comes from the terminal, or from the COLUMNS variable.
+  * Monitor mode and the storm check measure live. With piped input, monitor mode can't
+    see the Q key; stop it with Ctrl+C, which also ends the program.
+  * The Actions menu still needs the typed YES and CONFIRM. Piping those in works, but
+    while the tool is in beta, please apply changes by hand only, watching each step.
+  * Command-line options: netdiag.py --selftest runs a quick offline self-check and
+    exits. The START HERE launchers accept --repair (reinstall the program and its
+    library). There are no other options; everything else goes through the menus.
+
+
+8. WHERE YOUR FILES ARE
 -----------------------
   <working folder>/sites/<site name>/
       backups/<date>/   everything each switch reported (.txt), parsed data, session logs

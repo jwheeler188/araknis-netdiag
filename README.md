@@ -4,6 +4,8 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
+> **Beta 0.0.1b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 
 ## What it does
@@ -24,6 +26,46 @@ Point it at your switches, back them up, and it tells you in plain English what 
 - **Suggested fixes and an apply plan**: approve fixes in Diagnostics, then apply them one switch at a time from Actions, with before/after copies and a check of the result. It refuses changes that could cut off a switch, such as making an uplink an edge port.
 - **VPN fix**: Araknis routers' OpenVPN tunnel often drops full-size packets, so big transfers stall. The tool can set MTU 1200 in the VPN profiles on your computer.
 
+## Screenshots
+
+These were made with a demo site and made-up switches (documentation IP addresses), not a real network.
+
+**Main menu**
+
+![Main menu](screenshots/main-menu.png)
+
+**Diagnostics menu** (everything here is read-only)
+
+![Diagnostics menu](screenshots/diagnostics-menu.png)
+
+**Problem check** (beta: still being perfected)
+
+![Problem check](screenshots/problem-check.png)
+
+**Spanning-tree summary**
+
+![Spanning-tree summary](screenshots/spanning-tree-summary.png)
+
+**Ports, VLANs and spanning tree for one switch**
+
+![Port view](screenshots/port-view.png)
+
+**Review suggested fixes** (beta)
+
+![Review suggested fixes](screenshots/approve-fixes.png)
+
+**Actions: the warning, then the menu**
+
+![Actions warning](screenshots/actions-warning.png)
+
+![Actions menu](screenshots/actions-menu.png)
+
+**Apply plan and dry run** (beta: check every command before applying)
+
+![Apply plan](screenshots/apply-plan.png)
+
+![Dry run](screenshots/dry-run.png)
+
 ## Works with
 
 - Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
@@ -43,6 +85,64 @@ Point it at your switches, back them up, and it tells you in plain English what 
 After that, the same START HERE file goes straight to the menu. Your computer must be on the switches' network, on site or over VPN.
 
 The full guide is in [README.txt](README.txt) and in the tool's Help menu.
+
+## Advanced: driving it from the terminal
+
+Every answer is read as an ordinary line of text, so you can pipe or script the menu answers, for example for a nightly backup. Each line answers the next question as if you had typed it and pressed Enter.
+
+Run the installed copy directly; the START HERE launchers ask a question of their own first:
+
+```bash
+# Mac / Linux
+PY="$HOME/Documents/Araknis-NetDiag/program/.venv/bin/python"
+NETDIAG="$HOME/Documents/Araknis-NetDiag/program/netdiag.py"
+# Windows: <working folder>\program\.venv\Scripts\python.exe and <working folder>\program\netdiag.py
+```
+
+Back up every switch of the first site, without showing the problem check:
+
+```bash
+printf '1\n1\n2\n1\nn\n\nb\nq\n' | "$PY" "$NETDIAG" > backup-log.txt
+```
+
+| Answer | Question |
+|---|---|
+| `1` | Use the saved working folder (start-up menu) |
+| `1` | The first site in the list (sites are listed by name) |
+| `2` | Diagnostics |
+| `1` | Back up configuration and logs |
+| `n` | "Show the problem check now?" (only asked if at least one switch was read) |
+| *(empty)* | Press Enter to continue |
+| `b` | Back to the main menu |
+| `q` | Quit |
+
+The same answers as a here-document, which is easier to read and edit:
+
+```bash
+"$PY" "$NETDIAG" > backup-log.txt <<'ANSWERS'
+1
+1
+2
+1
+n
+
+b
+q
+ANSWERS
+```
+
+In Diagnostics, `2` is the spanning-tree summary and `4` the problem check; follow each with an empty line for "Press Enter". Every problem check is also saved in the site's `reports` folder.
+
+**What to watch for**
+
+- **Run it once by hand first** and note the questions. The order depends on what's on disk: with no saved working folder the first question is the folder path, and if a backup fails for every switch the "Show the problem check now?" question is skipped.
+- **Menus re-ask** on anything that isn't an option, so a spare blank line is harmless there. A question with a default (shown in `[brackets]`) takes it on an empty line.
+- **When the input runs out**, a menu quits or goes back, questions with a default take the default, and a question with no default stops the program with `Input ended before this question was answered: ...`.
+- **Passwords are not read from the pipe when you're in a terminal.** The password prompt reads the keyboard directly (always on Windows; on Mac/Linux whenever a terminal is attached), so a password line in your answers would be taken as the answer to the next question. For unattended runs, let the tool save that site's passwords (Site setup). Only with no terminal at all (cron, a scheduled task) does Mac/Linux read the password from the pipe, with a warning that it may be echoed.
+- **Send the output somewhere** (`> file`, `| tee file`, `| less`). When the output is a screen, long screens stop at `Enter = more, Q = stop` and each stop uses up one answer line. When it isn't, colours, screen clearing and those stops are turned off. `NO_COLOR=1` also turns colours off, and `COLUMNS` sets the width.
+- **Monitor mode and the storm check are live.** With piped input, monitor mode can't see the Q key; stop it with Ctrl+C, which also ends the program.
+- **Actions still need the typed `YES` and `CONFIRM`.** Piping them in works, but while the tool is in beta please apply changes by hand only, watching each step.
+- **Command-line options:** `netdiag.py --selftest` runs an offline self-check and exits; the START HERE launchers accept `--repair` to reinstall. Everything else goes through the menus.
 
 ## Things worth knowing
 
