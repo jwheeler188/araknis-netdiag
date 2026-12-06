@@ -226,8 +226,9 @@ What to watch for
   * Send the output to a file or another program (> file, | tee file, | less). When the
     output goes to the screen, long screens stop at "Enter = more, Q = stop" and each of
     those stops uses up one of your answer lines. When the output isn't a screen, colours,
-    screen clearing and the "more" stops are all turned off (NO_COLOR=1 also turns colours
-    off). The screen width comes from the terminal, or from the COLUMNS variable.
+    screen clearing, the NETDIAG start-up banner and the "more" stops are all turned
+    off (NO_COLOR=1 also turns colours off). The screen width comes from the terminal,
+    or from the COLUMNS variable.
   * Monitor mode and the storm check measure live. With piped input, monitor mode can't
     see the Q key; stop it with Ctrl+C, which also ends the program.
   * The Actions menu still needs the typed YES and CONFIRM. Piping those in works, but

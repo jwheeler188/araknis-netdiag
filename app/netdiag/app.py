@@ -11,6 +11,7 @@ from .parsers import port_key
 from .ui import UI, table, strip_ansi
 
 ui = UI()
+TAGLINE = f"Araknis Network Diagnostic  ·  v{__version__} beta"
 
 # Shown on the screens that are still being perfected (see README: "Beta").
 BETA_NOTE = ("Beta " + __version__ + ": the analysis and the apply-plan screens are still being perfected.\n"
@@ -27,13 +28,14 @@ def pick_working_folder():
                     [("1", f"Use this working folder:  {cur}"),
                      ("2", "Choose a different folder (or create a new one)"),
                      ("q", "Quit")],
-                    sub="The working folder holds every site's backups, reports and plans.")
+                    sub="The working folder holds every site's backups, reports and plans.", banner=TAGLINE)
         if k == "q":
             sys.exit(0)
         if k == "1":
             return cur
     else:
         ui.clear()
+        ui.banner(TAGLINE)
         ui.header("Araknis Network Diagnostic  v" + __version__, "First run: choose a working folder")
         ui.say("Everything this tool saves (backups, reports, diagrams, change records) goes into one")
         ui.say("folder. Press Enter to use the suggested one, or type a different path.")
@@ -1238,7 +1240,8 @@ def main():
                 ("5", "Help: how to use this tool"),
                 ("6", "Change site or working folder"),
                 ("7", "VPN check / fix (this computer - for slow or stalling VPN connections)"),
-                ("q", "Quit")], sub=status_lines(site) + [f"Working folder: {work}"])
+                ("q", "Quit")], sub=status_lines(site) + [f"Working folder: {work}"],
+                banner=TAGLINE if ui.height() >= 34 else None)
             if k == "q":
                 break
             if k == "1":

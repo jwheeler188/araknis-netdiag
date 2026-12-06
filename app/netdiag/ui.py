@@ -12,6 +12,31 @@ if os.name == "nt":
     os.system("")  # turns on ANSI colours in Windows 10+ consoles
 
 
+# "NETDIAG" in the ANSI Shadow block font, shown on the start-up screens.
+ART = [
+    "███╗   ██╗███████╗████████╗██████╗ ██╗ █████╗  ██████╗ ",
+    "████╗  ██║██╔════╝╚══██╔══╝██╔══██╗██║██╔══██╗██╔════╝ ",
+    "██╔██╗ ██║█████╗     ██║   ██║  ██║██║███████║██║  ███╗",
+    "██║╚██╗██║██╔══╝     ██║   ██║  ██║██║██╔══██║██║   ██║",
+    "██║ ╚████║███████╗   ██║   ██████╔╝██║██║  ██║╚██████╔╝",
+    "╚═╝  ╚═══╝╚══════╝   ╚═╝   ╚═════╝ ╚═╝╚═╝  ╚═╝ ╚═════╝ ",
+]
+# rainbow, 3 columns per colour, each row starting one colour later
+RAINBOW = [(255, 0, 0), (255, 136, 0), (255, 255, 0), (0, 255, 0),
+           (0, 255, 255), (0, 136, 255), (170, 0, 255), (255, 0, 170)]
+
+
+def _can_draw_art():
+    """Only on a real terminal that can print the block characters."""
+    if not sys.stdout.isatty():
+        return False
+    try:
+        "█╗═·".encode(sys.stdout.encoding or "ascii")
+        return True
+    except (LookupError, UnicodeEncodeError):
+        return False
+
+
 def _c(code, s):
     return f"\x1b[{code}m{s}\x1b[0m" if _COLOR else s
 
@@ -26,6 +51,9 @@ class UI:
 
     def width(self):
         return max(60, min(shutil.get_terminal_size((100, 30)).columns, 140))
+
+    def height(self):
+        return shutil.get_terminal_size((100, 30)).lines
 
     def clear(self):
         if sys.stdout.isatty():
@@ -57,6 +85,31 @@ class UI:
             for line in sub if isinstance(sub, list) else [sub]:
                 print(" " + line)
         print(self.bold("=" * w), flush=True)
+
+    def banner(self, subtitle):
+        """Big rainbow NETDIAG header, centred. Skipped when the output isn't a
+        terminal (piped runs) or the terminal is too narrow."""
+        if not _can_draw_art():
+            return
+        cols = shutil.get_terminal_size((100, 30)).columns
+        w = max(len(l) for l in ART)
+        if cols < w + 2:
+            return
+        pad = " " * ((cols - w) // 2)
+        print()
+        for r, line in enumerate(ART):
+            out = []
+            for i in range(0, len(line), 3):
+                chunk = line[i:i + 3]
+                if _COLOR and chunk.strip():
+                    red, g, b = RAINBOW[(i // 3 + r) % len(RAINBOW)]
+                    out.append(f"\x1b[38;2;{red};{g};{b}m{chunk}\x1b[0m")
+                else:
+                    out.append(chunk)
+            print(pad + "".join(out))
+        sub = " " * max(0, (cols - len(subtitle)) // 2) + subtitle
+        print()
+        print(self.dim(sub), flush=True)
 
     def banner_warning(self, lines):
         w = self.width()
@@ -121,10 +174,13 @@ class UI:
             a = ""
         return a == word
 
-    def menu(self, title, options, sub=None, clear=True):
-        """options: list of (key, label). Returns the chosen key (lower case)."""
+    def menu(self, title, options, sub=None, clear=True, banner=None):
+        """options: list of (key, label). Returns the chosen key (lower case).
+        banner: subtitle text to show the big NETDIAG header above the menu."""
         if clear:
             self.clear()
+        if banner:
+            self.banner(banner)
         self.header(title, sub)
         for k, label in options:
             if k == "-":
