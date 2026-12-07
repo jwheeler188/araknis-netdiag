@@ -725,15 +725,34 @@ def do_storm(site):
     ui.say("")
     res = storm.run(site, snap, iv, progress)
     net = res["network_rate"]
+    n_read, n_all = len(res["switches_read"]), res.get("switches_total", len(res["switches_read"]))
+    if not n_read:
+        out = [f"Tried at {res['time']}.", "",
+               ui.red(ui.bold("No switch could be read, so there is no measurement.")),
+               "  Check that this computer is on the switches' network (or VPN) and that the logins",
+               "  work (Site setup > Test the logins), then run the check again.", ""]
+        for n, e in res["errors"].items():
+            out.append(ui.red(f"  Could not read {n}: {e}"))
+        out += ["", f"Record of this attempt: {res['path']}",
+                "It isn't used by the problem check (Diagnostics > 4)."]
+        txt = os.path.splitext(res["path"])[0] + ".txt"
+        with open(txt, "w") as fh:
+            fh.write("\n".join(strip_ansi(l) for l in out))
+        ui.clear()
+        ui.page("\n".join(out), "ARP / BROADCAST STORM CHECK")
+        return
     sev = storm.level(net, None, storm.NET_MEDIUM, storm.NET_HIGH)
     verdict = {"HIGH": ui.red("BROADCAST (ARP) STORM"), "MEDIUM": ui.yellow("HIGHER THAN IT SHOULD BE"),
                None: ui.green("NORMAL")}[sev]
     out = [f"Measured over {iv} seconds, {res['time']}.", "",
            ui.bold(f"Every device on the network is receiving about {net:.0f} broadcasts a second:  ") + verdict,
            "  (a quiet network is usually under 20 a second; Wi-Fi lighting and switch CPUs",
-           f"   start to suffer above about {storm.NET_MEDIUM})", "",
-           ui.bold("Where broadcast comes into the network"),
-           f"  {'Switch':<20}{'Port':<9}{'Per second':>11}   Connected to"]
+           f"   start to suffer above about {storm.NET_MEDIUM})"]
+    if n_read < n_all:
+        out.append(ui.yellow(f"  Only {n_read} of {n_all} switches could be read (see below), so the real figure "
+                             "may be higher."))
+    out += ["", ui.bold("Where broadcast comes into the network"),
+            f"  {'Switch':<20}{'Port':<9}{'Per second':>11}   Connected to"]
     entry = [x for x in res["ports"] if not x["switch_link"]]
     top = max([x["rate"] for x in entry] or [1]) or 1
     for x in entry[:12]:

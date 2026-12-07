@@ -93,8 +93,8 @@ class _SSH:
             logging.getLogger("paramiko").addHandler(logging.NullHandler())
             logging.getLogger("paramiko").setLevel(logging.CRITICAL)
             logging.getLogger("paramiko").propagate = False
-        except ImportError:
-            raise LoginError("SSH needs the 'paramiko' package, which isn't installed. "
+        except ImportError as e:
+            raise LoginError(f"SSH needs the 'paramiko' package, which could not be loaded ({e}). "
                              "Re-run the installer, or set this switch to Telnet.")
         self.client = paramiko.SSHClient()
         self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())

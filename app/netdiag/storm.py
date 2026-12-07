@@ -123,7 +123,7 @@ def run(site, snap, interval, progress=None):
     total = round(sum(r["rate"] for r in entry), 1)
     res = {"time": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "interval": interval,
            "network_rate": total, "ports": rows, "errors": errors,
-           "switches_read": sorted(results)}
+           "switches_read": sorted(results), "switches_total": len(sws)}
     p = site.path("reports", f"storm_{dt.datetime.now():%Y-%m-%d_%H%M%S}.json")
     with open(p, "w") as fh:
         json.dump(res, fh, indent=1)
@@ -132,18 +132,22 @@ def run(site, snap, interval, progress=None):
 
 
 def latest(site_dir):
+    """Newest check that actually read at least one switch (a run where every
+    switch failed is kept on disk as a record, but it isn't a measurement)."""
     d = os.path.join(site_dir, "reports")
     try:
         fs = sorted(f for f in os.listdir(d) if f.startswith("storm_") and f.endswith(".json"))
     except OSError:
         return None
-    if not fs:
-        return None
-    try:
-        with open(os.path.join(d, fs[-1])) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
+    for f in reversed(fs):
+        try:
+            with open(os.path.join(d, f)) as fh:
+                res = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if res.get("switches_read"):
+            return res
+    return None
 
 
 def level(rate, lo, med, hi=None):
