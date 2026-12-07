@@ -69,6 +69,29 @@ def switch_clock(text):
     return None
 
 
+# Names that mean "this is the router". Araknis routers are AN-xxx-RT; UniFi
+# gateways usually carry the site's name instead, so they're caught below.
+ROUTER_NAME_RE = (r"(?i)(-rt\b|-rt-|router|gateway|firewall|\budm|\buxg|\bucg|\bugw|\busg|dream ?machine|"
+                  r"edgerouter|opnsense|pfsense|mikrotik|fortigate|sonicwall)")
+
+# Ubiquiti MAC prefixes (UniFi gateways such as the UDM / UDM Pro / UCG / UXG).
+UBIQUITI_OUIS = {
+    "00:15:6d", "00:27:22", "04:18:d6", "18:e8:29", "24:5a:4c", "24:a4:3c", "44:d9:e7", "60:22:32",
+    "68:72:51", "68:d7:9a", "70:a7:41", "74:83:c2", "74:fa:29", "78:45:58", "78:8a:20", "80:2a:a8",
+    "9c:05:d6", "ac:8b:a9", "b4:fb:e4", "d8:b3:70", "dc:9f:db", "e0:63:da", "f0:9f:c2", "f4:92:bf",
+    "fc:ec:da",
+}
+
+
+def _looks_like_gateway(n):
+    """A neighbour that says it routes (and isn't in the switch list) is the
+    gateway if it's a Ubiquiti device or answers on the subnet's .1 address.
+    Araknis switches also advertise 'router', so the capability alone isn't enough."""
+    if (n.get("chassis") or "")[:8].lower() in UBIQUITI_OUIS:
+        return True
+    return (n.get("mgmt_ip") or "").endswith(".1")
+
+
 def build_topology(snap):
     """Work out which ports connect switches to each other."""
     by_mac = {}
@@ -93,8 +116,8 @@ def build_topology(snap):
                 is_ap = "W" in caps
                 is_bridge = "B" in caps and not is_ap
                 is_router = ("R" in caps and not is_ap and not is_bridge) or bool(
-                    re.search(r"(?i)(-rt\b|-rt-|router|gateway|firewall|udm|usg|edgerouter|opnsense|pfsense)",
-                              n.get("sysname") or ""))
+                    re.search(ROUTER_NAME_RE, n.get("sysname") or "")) or \
+                    ("R" in caps and not is_ap and _looks_like_gateway(n))
                 if is_router:
                     is_ap = is_bridge = False
                 entry = dict(n, kind="ap" if is_ap else ("switch" if is_bridge else ("router" if is_router else "device")))

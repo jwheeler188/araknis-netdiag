@@ -32,6 +32,12 @@ def selftest():
     assert analysis.fmt_last(tc[0])
     html = diagram.build("selftest", {"a": dict(iss, name="a", ip="10.0.0.1")}, topo, f, "now")
     assert "<svg" in html
+    # a UniFi gateway named after the site (bridge + router caps) is the router, not an unlisted switch
+    udm = dict(iss, name="a", ip="10.0.0.2", lldp=[{"local": "Gi0/1", "chassis": "74:fa:29:00:00:01", "caps": "B,R",
+                                                    "remote_port": "eth1", "sysname": "Smith-Residence",
+                                                    "mgmt_ip": "10.0.0.1"}])
+    t = analysis.build_topology({"a": udm})
+    assert t["others"]["a"][0]["kind"] == "router" and not t["unknown_switches"]["a"], "UniFi gateway not recognised"
     lines, save = actions.commands_for("iss", [{"op": "edge_on", "port": "Gi0/3"}])
     assert "spanning-tree portfast" in lines
     print("selftest ok")
