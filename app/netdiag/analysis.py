@@ -71,6 +71,7 @@ def switch_clock(text):
 
 # Names that mean "this is the router". Araknis routers are AN-xxx-RT; UniFi
 # gateways usually carry the site's name instead, so they're caught below.
+MAC_PORT_RE = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
 ROUTER_NAME_RE = (r"(?i)(-rt\b|-rt-|router|gateway|firewall|\budm|\buxg|\bucg|\bugw|\busg|dream ?machine|"
                   r"edgerouter|opnsense|pfsense|mikrotik|fortigate|sonicwall)")
 
@@ -103,14 +104,26 @@ def build_topology(snap):
     uplinks = {n: {} for n in snap}   # switch -> {port: (peer, peer_port)}
     others = {n: [] for n in snap}    # non-switch LLDP neighbours
     unknown_sw = {n: [] for n in snap}
+
+    def remote_port(name, n, peer):
+        """Some switches (AN-920 / FASTPATH) report the far port as a MAC address, not a port
+        name. Look it up from the peer's own LLDP entry pointing back at us, so both sides of
+        one cable give the same port pair (otherwise one link is drawn twice)."""
+        rp = n["remote_port"]
+        if not MAC_PORT_RE.match(rp or ""):
+            return rp
+        back = [m["local"] for m in snap[peer].get("lldp", []) if by_mac.get(m["chassis"]) == name]
+        return back[0] if len(back) == 1 else rp
+
     for name, d in snap.items():
         for n in d.get("lldp", []):
             peer = by_mac.get(n["chassis"])
             if peer and peer != name:
-                uplinks[name][n["local"]] = (peer, n["remote_port"])
-                key = tuple(sorted([(name, n["local"]), (peer, n["remote_port"])]))
+                rp = remote_port(name, n, peer)
+                uplinks[name][n["local"]] = (peer, rp)
+                key = tuple(sorted([(name, n["local"]), (peer, rp)]))
                 if key not in [tuple(sorted([(l["a"], l["a_port"]), (l["b"], l["b_port"])])) for l in links]:
-                    links.append({"a": name, "a_port": n["local"], "b": peer, "b_port": n["remote_port"]})
+                    links.append({"a": name, "a_port": n["local"], "b": peer, "b_port": rp})
             else:
                 caps = (n.get("caps") or "").upper()
                 is_ap = "W" in caps
@@ -178,7 +191,8 @@ NOTE_SETTING = "current setting (no event time)"
 NOTE_COUNT = "count only (switch keeps no time)"
 
 
-def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None, storm=None):
+def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None, storm=None,
+            aps=None, ap_errors=None):
     """stamp: the backup's stamp (when it was read), used to turn 'N seconds ago' and the
     switches' own clocks into real times. monitor: (sessions, events) from monitor.load_events;
     monitor events newer than the backup move a finding's 'last seen' forward.
@@ -442,6 +456,16 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
                 fx = []
                 if v in snap[sw].get("vlans", {}):
                     fx = [{"op": "vlan_add_tagged", "switch": sw, "port": port, "vlan": v}]
+                uses = any(v in (p.get("tagged") or []) or v in (p.get("untagged") or []) or p.get("pvid") == v
+                           for p in snap[sw].get("ports", {}).values())
+                if not fx and not uses:
+                    other = l["a"] if sw == l["b"] else l["b"]
+                    add("LOW", other, f"VLAN {v} is sent to {sw}, which doesn't use it ({where})",
+                        f"{sw} has no VLAN {v} and no port on it, so the VLAN {v} traffic {other} sends down this "
+                        f"link is simply dropped. Harmless unless something past {sw} is meant to be on VLAN {v}; "
+                        f"if nothing is, removing VLAN {v} from {other}'s end saves sending it there.",
+                        port=l["a_port"] if other == l["a"] else l["b_port"])
+                    continue
                 add("MEDIUM", sw, f"VLAN {v} is tagged on one end of {where} only",
                     f"{sw} {port} doesn't carry VLAN {v}, so devices on VLAN {v} can't reach across this "
                     "link." + ("" if fx else f" VLAN {v} doesn't exist on {sw} yet; create it in the web page first."),
@@ -582,6 +606,77 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
             if sev:
                 bc_add(sev, name, pn, rate, f"average over {_fmt_dur(age)}", None,
                        "long-term average (run the ARP / broadcast storm check for now)")
+
+    # switch processor (CPU) and memory
+    for name, d in snap.items():
+        c = d.get("cpu") or {}
+        if c.get("pct") is None:
+            continue
+        fp = d.get("family") == "fastpath"
+        hi, med, lo = (90, 75, 60) if fp else (85, 65, 50)
+        sev = "HIGH" if c["pct"] >= hi else "MEDIUM" if c["pct"] >= med else "LOW" if c["pct"] >= lo else None
+        if sev:
+            add(sev, name, f"Switch processor is busy: {c['pct']:.0f}% ({c.get('window')})",
+                "The switch's own processor handles spanning tree, LLDP, IGMP and its management login, and it also "
+                "has to look at every broadcast (ARP) in its VLANs. When it is busy it can miss or delay "
+                "spanning-tree messages (BPDUs), which shows up as root flips or topology changes. "
+                + ("Readings on this model are instant samples, so they jump around; the average is what matters. "
+                   if not fp else "")
+                + "Find what's loading it: a broadcast/ARP storm (Diagnostics > 9), monitoring tools polling it, "
+                  "or many logins at once.")
+        if c.get("mem_pct") is not None and c["mem_pct"] >= 95:
+            add("LOW", name, f"Switch memory is {c['mem_pct']:.0f}% used",
+                "Very little free memory left on the switch. A reboot frees it; if it keeps filling up, "
+                "report the firmware version to Araknis.")
+
+    # PoE budget per switch
+    for name, d in snap.items():
+        poe = d.get("poe") or {}
+        lim = poe.get("threshold_w") or poe.get("available_w")
+        if lim and poe.get("used_w") is not None and poe["used_w"] >= 0.8 * lim:
+            add("MEDIUM" if poe["used_w"] >= 0.95 * lim else "LOW", name,
+                f"PoE is using {poe['used_w']:.0f} W of its {lim:.0f} W budget",
+                "Near the limit the switch stops powering (or won't power up) lower-priority ports. "
+                "Move a PoE device to another switch or add an injector.")
+        for pn, p in d.get("ports", {}).items():
+            if p.get("poe_fault") and p["poe_fault"].lower() not in ("no error", "none", ""):
+                add("MEDIUM", name, f"PoE fault on port {pn}: {p['poe_fault']}",
+                    "The switch reports a power fault on this port. Check the cable and the powered device.",
+                    port=pn)
+
+    # access points (read from the APs themselves, if they were reachable)
+    aps = aps or {}
+    for n, why in (ap_errors or {}).items():
+        add("LOW", None, f"Could not read access point {n}",
+            f"{why}. Turn on SSH on the AP (and use the same login as the switches) to include it.")
+    for n, a in aps.items():
+        c = a.get("clients") or {}
+        if a.get("clients_error"):
+            add("INFO", None, f"Could not read the Wi-Fi client list of {n}",
+                f"{a['clients_error']}. The AP's web login is the same as its SSH login.")
+        if c.get("weak", 0) >= 3:
+            names = ", ".join(f"{w['name'] or w['mac']} {w['signal']} dBm" for w in c.get("weakest", [])[:3])
+            add("LOW", None, f"{c['weak']} Wi-Fi devices on {n} have a weak signal (-75 dBm or lower)",
+                f"Weakest: {names}. Weak devices drop out, retry a lot and slow the AP down for everyone. "
+                "Move the device or the AP, or add an AP nearer to them (common with Wi-Fi lighting in outdoor "
+                "fixtures and behind metal).")
+    ups = {n: a.get("uptime_s") for n, a in aps.items() if a.get("uptime_s") is not None}
+    if len(ups) >= 3 and taken:
+        boots = sorted(ups.values())
+        same = [n for n, s in ups.items() if abs(s - boots[len(boots) // 2]) <= 86400]
+        if len(same) == len(ups) and boots[-1] < 30 * 86400:
+            days_only = all(a.get("uptime_days_only") for a in aps.values() if a.get("uptime_s") is not None)
+            span = (f"each up about {min(boots) // 86400} day{'s' if min(boots) // 86400 != 1 else ''}"
+                    if days_only and min(boots) == max(boots) else f"up {_fmt_dur(min(boots))} to {_fmt_dur(max(boots))}")
+            add("INFO", None, f"All {len(ups)} access points restarted at about the same time ({span})",
+                "A switch reboot, a PoE reset or a 'reboot all APs' command (OvrC / OvrC Connect action "
+                "commands) does this. Every Wi-Fi device, including Wi-Fi lighting, drops while they restart.",
+                last=t_ago(None, max(boots)), note="approximate: the AP reports whole days")
+    for n, a in aps.items():
+        e = a.get("eth") or {}
+        if e.get("rx", 0) > 1000 and (e.get("rx_err", 0) + e.get("tx_err", 0)) > max(100, e["rx"] // 100000):
+            add("LOW", a.get("switch"), f"{n} has {e['rx_err'] + e['tx_err']} Ethernet errors on its uplink",
+                "Usually the cable, jack or termination to this AP.", port=a.get("port"))
 
     # monitor-mode events newer than the backup move "last seen" forward
     if monitor:

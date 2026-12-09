@@ -4,7 +4,7 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
-> **Beta 0.0.1b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+> **Beta 0.0.2b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
 
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 
@@ -20,8 +20,10 @@ Point it at your switches, back them up, and it tells you in plain English what 
   - IGMP querier problems
   - port errors and link drops
   - broadcast (ARP) load
+- **Switch CPU and memory**: every backup reads each switch's processor load (AN-9xx / Netgear: 5 s, 1 minute and 5 minute averages plus the busiest tasks; AN-3xx: averaged instant readings) and flags a busy switch, which can miss spanning-tree messages.
+- **Access points and PoE**: reads every Araknis AP the switches see over LLDP (SSH status pages only: uptime, Ethernet errors, channels) and its connected **Wi-Fi clients** (band, SSID, name, IP, signal) over the AP's web API, read-only. PoE watts per port and per switch against its budget. The diagram shows APs beside their switch and a Devices card (clients by SSID, wired device count, weakest clients).
 - **ARP / broadcast storm check**: measures broadcasts per second on every port, live, and shows where they enter the network (router, AP or device).
-- **Monitor mode**: watches spanning tree on every switch live and logs every root change, topology change and switch that stops answering. Press Q to go back to the menu.
+- **Monitor mode**: watches spanning tree on every switch live and logs every root change, topology change and switch that stops answering. Once a minute it also reads each switch's CPU, the broadcasts (ARP) entering from the router port and, optionally, the ARP counters of a Mac at the site over SSH (ARP can't be captured over a VPN). It can track Wi-Fi clients too: every join, leave, roam, band and IP change, with signal. **Every run writes an evidence file** (CSV) with every reading and event, ready to hand to a support technician. Press Q to go back to the menu.
 - **Network diagram**: an HTML map with findings, port tables and a timeline of everything monitor mode has seen. Print it to PDF from your browser.
 - **Suggested fixes and an apply plan**: approve fixes in Diagnostics, then apply them one switch at a time from Actions, with before/after copies and a check of the result. It refuses changes that could cut off a switch, such as making an uplink an edge port.
 - **VPN fix**: Araknis routers' OpenVPN tunnel often drops full-size packets, so big transfers stall. The tool can set MTU 1200 in the VPN profiles on your computer.
@@ -70,7 +72,8 @@ These were made with a demo site and made-up switches (documentation IP addresse
 
 - Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
 - Araknis AN-9xx (including newer AN-920 firmware) and Netgear M4250 / M4350
-- SSH (preferred) or Telnet turned on in each switch
+- Araknis access points (AN-830, AN-520-AP-O and others with the Araknis SSH menu), optional
+- SSH (preferred) or Telnet turned on in each switch, and SSH in each AP you want included
 - macOS, Windows or Linux with Python 3.8 or newer
 
 ## Install and run

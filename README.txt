@@ -1,4 +1,4 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.1b (beta)
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.2b (beta)
 =====================================================
 
 BETA: PLEASE READ
@@ -20,7 +20,9 @@ problems, the usual cause of AV-over-IP dropouts and devices that randomly go of
 
 What it does
   * Backs up everything each switch reports (ports, VLANs, spanning tree, LLDP
-    neighbours, logs) into a folder on your computer.
+    neighbours, PoE, logs) into a folder on your computer.
+  * Reads the Araknis access points the switches see (uptime, firmware, Wi-Fi channels,
+    Ethernet errors), using status pages only.
   * Shows how many spanning-tree topology changes each switch has had, which switch
     is the root, and what the logs say.
   * Shows every port's link, VLANs and spanning-tree / edge settings.
@@ -28,16 +30,26 @@ What it does
   * Suggests fixes. You approve the ones you want, and they go into an "apply plan".
   * Applies the plan from a separate Actions menu, one switch at a time, with
     warnings, the exact commands shown first, and a typed CONFIRM.
-  * Monitor mode: watches spanning tree on every switch live and logs every change.
-  * Draws a network diagram (opens in your web browser; print it to PDF), including a
-    timeline of everything monitor mode has seen.
+  * Reads each switch's processor (CPU) load and memory, and flags a busy switch.
+  * Reads every AP's list of connected Wi-Fi clients (band, SSID, name, IP, signal) and
+    counts the site's devices: Wi-Fi clients by SSID plus wired devices.
+  * Monitor mode: watches spanning tree, switch CPU and ARP/broadcast load live, logs
+    every change, and records every reading to an evidence file you can hand to support.
+  * Draws a network diagram (opens in your web browser; print it to PDF) with each
+    switch's access points beside it, PoE per port, and a timeline of everything monitor
+    mode has seen.
   * Fixes the common "VPN to an Araknis router stalls on big transfers" problem on
     your own computer (VPN profile MTU).
 
 Works with
   * Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
   * Araknis AN-9xx (including newer AN-920 firmware) and Netgear M4250 / M4350 switches
-  * SSH (preferred) or Telnet has to be turned on in each switch.
+  * Araknis access points (AN-830, AN-520 and others with the Araknis SSH menu).
+    Optional: switches are checked without them.
+  * SSH (preferred) or Telnet has to be turned on in each switch, and SSH in each AP
+    you want included.
+  * PoE readings: Araknis AN-9xx / Netgear (FASTPATH) PoE switches. Not yet on
+    AN-2xx/3xx/4xx PoE models.
   * Mac, Windows or Linux, with Python 3.8 or newer (the installer checks this).
 
 
@@ -79,7 +91,8 @@ Default usernames: Araknis switches usually use "araknis"; Netgear usually uses 
 
 3. FINDING THE PROBLEM  (Main menu > 2 Diagnostics - nothing here changes anything)
 -------------------------------------------------------------------------------------
-  1  Back up configuration and logs  ...  always start here. Reads every switch.
+  1  Back up configuration and logs  ...  always start here. Reads every switch, then every
+                                    access point the switches see (see "Access points" below).
   2  Spanning-tree summary  .........  topology changes, root switch, root history, logs.
   3  Ports, VLANs, spanning tree  ...  one switch, port by port.
   4  Check for problems  ............  plain-English list, most serious first, then the most
@@ -87,8 +100,13 @@ Default usernames: Araknis switches usually use "araknis"; Netgear usually uses 
                                     local time), or says it's a setting or a count with no time.
   5  Review suggested fixes  ........  approve fixes into the apply plan.
   6  Monitor spanning tree live  ....  leave it running; press Q (or Enter) to stop and
-                                    go back to the menu. Its events also appear in the diagram.
-  7  Network diagram  ...............  opens in your browser.
+                                    go back to the menu. Also shows each switch's CPU and the
+                                    broadcasts (ARP) coming from the router, and records every
+                                    reading to an evidence file. Its events also appear in the diagram.
+  7  Network diagram  ...............  opens in your browser. APs appear beside the switch they
+                                    are plugged into, with port, link speed, PoE watts, link
+                                    drops, uptime and channels; switch boxes show total PoE
+                                    and CPU.
   8  Previous backups and reports
   9  ARP / broadcast storm check ..  broadcasts per second on every port, measured live,
                                     and where they come into the network
@@ -143,6 +161,78 @@ The tool refuses some changes outright, even if you ask:
     large packets. See section 6.
   * On some Araknis firmware the command-line "--More--" pager drops the rest of a long
     listing. The tool works around this by reading one port and one VLAN at a time.
+
+Access points and PoE
+  * Finding APs: after reading the switches, the backup reads every AP the switches see
+    over LLDP. Nothing to set up. To give them friendly names (or add an AP the switches
+    don't report), add an "aps" list to the site's site.json:
+        "aps": [{"name": "Living-Room-AP", "ip": "192.0.2.11"}, ...]
+  * Login: an AP uses its own saved login if there is one, otherwise the switch login.
+    Araknis installs usually share one admin login, so there's normally nothing to enter.
+  * Turn on SSH in each AP's web page. APs without SSH are listed as "not read" and the
+    switch checks still run.
+  * Read-only: the tool walks the AP's status pages only (uptime, Ethernet counters,
+    channels, model, firmware). It never sends reboot, kick-client or management commands.
+  * Uptime: the AP's menu reports it in whole days ("up 2 days"), so times based on it
+    are approximate.
+  * Some outdoor APs (AN-520-AP-O) report an internal address over LLDP. The tool
+    matches APs by MAC address, so they still appear on the right switch port.
+  * New checks: all APs restarted at about the same time (a "reboot all APs" command,
+    a PoE reset or a switch reboot), Ethernet errors on an AP's uplink, PoE close to the
+    switch's budget, and PoE faults on a port.
+  * PoE comes from the switch ("show poe" and "show poe port info all"): watts per port,
+    PoE class, fault status, and the switch's total against its budget.
+
+  * Wi-Fi clients: each backup also reads every AP's connected-client list over the AP's
+    web API (the same list as its "Wi-Fi Status" page; read-only, same login as SSH). Saved
+    as AP_<name>.clients.json. The diagram shows the count on each AP, a Wi-Fi clients
+    column in the AP table and a Devices card (clients by SSID and band, wired device count,
+    weakest clients). Flagged: 3 or more devices on one AP at -75 dBm or weaker.
+    The AP's web login expires after about 10-15 minutes; the tool renews it only when
+    needed, so the AP's log doesn't fill with logins.
+
+Switch CPU and memory
+  * Every backup reads each switch's processor load and memory (read-only):
+      AN-9xx / Netgear: "show process cpu" - true 5 s, 1 minute and 5 minute averages,
+                        plus the busiest tasks.
+      AN-2xx/3xx/4xx:   "show system utilization" - only an instant reading, so the backup
+                        takes 5 readings 3 s apart and averages them. Single readings jump a
+                        lot (10% then 75%), partly from the tool's own login; use the average.
+  * Shown on each switch box in the diagram ("CPU 35%") and in the switch's port card.
+  * A busy switch processor can miss spanning-tree messages, which looks like root flips.
+    Flagged from 60% (AN-9xx, 5-minute average) or 50% (AN-3xx, average of readings).
+    Memory is flagged at 95% used.
+
+Monitor mode: CPU, ARP and the evidence file
+  * Every poll reads spanning tree; once a minute it also reads each switch's CPU and
+    memory and the broadcast counter on the switch port the router is plugged into
+    (on these networks broadcasts are nearly all the router's ARP).
+  * ARP over a VPN: it can't be captured on your computer. A VPN is a routed tunnel and
+    only carries traffic addressed to you, never the site's broadcasts. So the monitor
+    measures ARP at the site instead:
+      - the router-port broadcast counter (always on, nothing to set up), and
+      - optional: the ARP counters of a Mac at the site, e.g. the Savant host, over SSH
+        with your key ("netstat -s -p arp", no sudo, nothing installed). Monitor mode asks
+        for it (user@ip, '-' for none) and remembers it per site ("arp_host" in site.json).
+        It needs key-based SSH; with a password prompt it is skipped.
+    The Mac's reading can swing between samples (e.g. 50 then 90 a second) because
+    Araknis routers send their ARP in bursts; look at the average.
+  * Wi-Fi clients: monitor mode asks whether to track the APs' clients too. Once a minute it
+    reads every AP's client list and records each change:
+      JOIN / LEAVE   a device connected / disconnected (AP, band, SSID, last signal)
+      ROAM           moved to another AP (from and to, with the signal on each)
+      BAND           switched 2.4 / 5 / 6 GHz on the same AP;  IP  got a new address
+    If an AP doesn't answer, its devices are kept as last seen (not reported as gone).
+    Written to monitor/wifi_<date>.log and to the evidence file (kind = wifi). Resolution is
+    the polling interval: a drop shorter than a minute can be missed. iPhones and Android
+    phones use a private (random) Wi-Fi address per network, so find them by name or IP.
+  * Evidence file: every run writes monitor/evidence_<date>_<time>.csv. It has a header
+    (site, switch models, firmware, IPs, router ports, ARP host, polling interval) and one
+    row per reading: spanning-tree root, root port, topology-change count, CPU, memory,
+    broadcasts per second, ARP per second, plus every event. It opens in Excel or Numbers.
+    This is the file to give a remote Araknis/Snap One technician.
+  * CPU spikes are also logged as events: AN-9xx 1-minute average 80% or more, AN-3xx
+    instant reading 95% or more.
 
 
 6. VPN FIX  (Main menu > 7 - changes this computer only)
@@ -241,11 +331,13 @@ What to watch for
 8. WHERE YOUR FILES ARE
 -----------------------
   <working folder>/sites/<site name>/
-      backups/<date>/   everything each switch reported (.txt), parsed data, session logs
+      backups/<date>/   everything each switch reported (.txt), parsed data, session logs;
+                        each AP as AP_<name>.txt (what it said) and AP_<name>.ap.json
       reports/          problem checks (.txt) and network diagrams (.html)
       plans/            the apply plan and its history
       changes/          before/after copies and full session logs of every change
-      monitor/          monitor-mode logs
+      monitor/          monitor-mode event logs (monitor_<date>.log), Wi-Fi client changes
+                        (wifi_<date>.log) and one evidence file per run (evidence_<date>_<time>.csv)
       credentials.json  saved passwords, ONLY if you chose to save them (plain text;
                         delete it, or use Site setup > Forget saved passwords)
 

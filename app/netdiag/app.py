@@ -97,6 +97,10 @@ def status_lines(site):
                      f"{len(snap)} read OK{', ' + str(len(un)) + ' failed' if un else ''})")
     else:
         lines.append("Latest backup: none yet")
+    failed = site.failed_attempts()
+    if failed:
+        lines.append(f"Newer attempt(s) read no switches: {', '.join(failed[:3])}"
+                     f"{' ...' if len(failed) > 3 else ''} (ignored; the checks use the backup above)")
     lines.append(f"Apply plan: {len(pend)} approved change(s) waiting" if pend else "Apply plan: empty")
     return lines
 
@@ -443,6 +447,12 @@ def do_backup(site):
                 ui.note(f"      note: {n}")
         elif s["name"] in un:
             ui.error(f"  {s['name']:<22} FAILED: {un[s['name']]}")
+    aps, ap_err = site.load_aps(st)
+    for n in sorted(aps):
+        a = aps[n]
+        ui.ok(f"  {n:<22} OK   {a.get('model') or 'AP'}  up {a.get('uptime') or '?'}")
+    for n, why in sorted(ap_err.items()):
+        ui.warn(f"  {n:<22} AP not read: {why}")
     if any(d.get("stalls") for d in snap.values()):
         ui.warn("\nSome sessions stalled. If you're connected over VPN, use Main menu > 7 (VPN check / fix).")
     folder = site.path("backups", st)
@@ -459,8 +469,9 @@ def do_backup(site):
 
 def analyse(site, st, snap, un):
     """Run the checks with real times: the backup's stamp and any monitor-mode events."""
+    aps, ap_err = site.load_aps(st)
     return analysis.analyse(snap, unreachable=un, stamp=st, monitor=monitor.load_events(site.dir),
-                            storm=storm.latest(site.dir))
+                            storm=storm.latest(site.dir), aps=aps, ap_errors=ap_err)
 
 
 def write_report(site, st, snap, un):
@@ -694,11 +705,50 @@ def do_monitor(site):
             if m:
                 by_mac[m] = n
     iv = ui.ask_int("Seconds between checks (10-300)", 15, 10, 300)
+    # ARP over a VPN: the tunnel is routed, so the site's ARP never reaches this computer.
+    # Measure it on a Mac at the site instead (the Savant host), over key-based SSH.
+    cur = site.meta.get("arp_host") or ""
+    ui.say("")
+    ui.say("ARP can't be captured on this computer over the VPN (a VPN only carries routed traffic,")
+    ui.say("not the site's broadcasts). The monitor always reads the broadcast counter on the router's")
+    ui.say("switch port. It can also read the ARP counters of a Mac at the site, e.g. the Savant host,")
+    ui.say("over SSH with your key (read-only: netstat -s -p arp).")
+    a = ui.ask("Mac at the site for ARP counters (user@ip, '-' for none)", cur or "-")
+    arp_host = None if a.strip() in ("", "-") else a.strip()
+    if (arp_host or "") != cur:
+        site.meta["arp_host"] = arp_host or ""
+        site.save()
+    if arp_host:
+        try:
+            monitor.host_arp(arp_host)
+            ui.ok(f"ARP counters readable on {arp_host}.")
+        except Exception as e:
+            ui.warn(f"Can't read ARP counters on {arp_host} ({str(e)[:70]}). "
+                    "It needs key-based SSH (no password). Carrying on without it.")
+            arp_host = None
+    wifi_aps = []
+    aps, _ = site.load_aps(st)
+    if aps and ui.yes(f"Also track Wi-Fi clients on the {len(aps)} access points (join/leave/roam, once a minute)?", True):
+        from . import apcollect, apclients
+        for a in aps.values():
+            if not a.get("ip"):
+                continue
+            u, pw = apcollect.ap_login(site, a)
+            if pw:
+                wifi_aps.append({"name": a["name"], "ip": a["ip"], "user": u, "password": pw,
+                                 "kind": apclients.kind_for(a.get("model"))})
+        if not wifi_aps:
+            ui.warn("No AP login saved; Wi-Fi tracking skipped.")
     ui.say("Starting. Press Q (or Enter) to stop and come back to this menu.")
-    logp, changes = monitor.run(site, ui, iv, by_mac, snap)
+    logp, changes, evp = monitor.run(site, ui, iv, by_mac, snap, arp_host=arp_host, wifi_aps=wifi_aps)
     ui.say("")
     ui.ok(f"Monitor stopped. {len(changes)} event(s) recorded.")
-    ui.say(f"Log file: {logp}")
+    ui.say(f"Event log:     {logp}")
+    ui.say(f"Evidence file: {evp}")
+    if wifi_aps:
+        ui.say(f"Wi-Fi log:     {site.path('monitor', 'wifi_' + __import__('datetime').date.today().strftime('%Y-%m-%d') + '.log')}")
+    ui.say("The evidence file has every reading of this run (spanning tree, CPU, broadcasts, ARP) and")
+    ui.say("opens in Excel/Numbers - it's the file to hand to Araknis support.")
     ui.say("The events are also shown in the network diagram (Diagnostics > 7).")
     ui.pause()
 
@@ -796,7 +846,7 @@ def do_diagram(site):
     st, snap, un = r
     topo, F = analyse(site, st, snap, un)
     mon = monitor.load_events(site.dir)
-    html = diagram.build(site.name, snap, topo, F, st, un, monitor=mon)
+    html = diagram.build(site.name, snap, topo, F, st, un, monitor=mon, aps=site.load_aps(st)[0])
     p = site.path("reports", f"network_map_{st}.html")
     with open(p, "w") as fh:
         fh.write(html)
@@ -832,7 +882,7 @@ def history(site):
         topo, F = analyse(site, st, snap, un)
         p = write_report(site, st, snap, un)
         mon = monitor.load_events(site.dir)
-        html = diagram.build(site.name, snap, topo, F, st, un, monitor=mon)
+        html = diagram.build(site.name, snap, topo, F, st, un, monitor=mon, aps=site.load_aps(st)[0])
         hp = site.path("reports", f"network_map_{st}.html")
         with open(hp, "w") as fh:
             fh.write(html)

@@ -38,15 +38,86 @@ body{font-size:11px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.w
 """
 
 
-def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monitor=None):
+def _w(x):
+    return f"{x:.1f} W" if isinstance(x, (int, float)) else ""
+
+
+def _ap_rows(n):
+    return 1 if n <= 2 else 2
+
+
+
+def _cpu_line(c):
+    if not c or c.get("pct") is None:
+        return ""
+    bits = [f"Processor {c['pct']:.0f}% ({c.get('window')})"]
+    if c.get("pct_5s") is not None:
+        bits.append(f"5 s {c['pct_5s']:.0f}%, 1 min {c['pct_60s']:.0f}%")
+    if c.get("readings"):
+        bits.append("readings " + ", ".join(f"{x:.0f}%" for x in c["readings"]))
+    if c.get("top"):
+        bits.append("busiest: " + ", ".join(f"{t} {p:.0f}%" for t, p in c["top"]))
+    if c.get("mem_pct") is not None:
+        bits.append(f"memory {c['mem_pct']:.0f}% used")
+    return f'<p class="muted">{E(" · ".join(bits))}</p>'
+
+
+def _cl_cell(a):
+    c = a.get("clients")
+    if not c:
+        return "not read" if a.get("clients_error") else ""
+    bands = ", ".join(f"{b.replace('GHZ', '')} GHz {n}" for b, n in sorted(c.get("by_band", {}).items()))
+    return f"{c['count']} ({bands})" + (f" · {c['weak']} weak" if c.get("weak") else "")
+
+
+def _clients_card(aps, snap, topo):
+    """Site-wide device count: Wi-Fi clients by SSID (from the APs) + wired devices (switch MAC tables)."""
+    tot, ssid, band, weak = 0, {}, {}, []
+    for a in aps.values():
+        c = a.get("clients") or {}
+        tot += c.get("count") or 0
+        for k, v in (c.get("by_ssid") or {}).items():
+            ssid[k] = ssid.get(k, 0) + v
+        for k, v in (c.get("by_band") or {}).items():
+            band[k] = band.get(k, 0) + v
+        weak += [dict(w, ap=a["name"]) for w in c.get("weakest") or []]
+    if not tot:
+        return ""
+    wired = 0
+    for n, d in snap.items():
+        skip = set(topo["uplinks"].get(n, {})) | {o["local"] for o in topo["others"].get(n, [])
+                                                  if o.get("kind") in ("ap", "router")}
+        wired += sum((p.get("macs") or 0) for pn, p in d.get("ports", {}).items() if pn not in skip)
+    rows = "".join(f"<tr><td>{E(k or '(hidden)')}</td><td>{v}</td></tr>" for k, v in sorted(ssid.items(), key=lambda x: -x[1]))
+    wk = "".join(f"<tr><td>{E(w['name'] or '?')}</td><td>{E(w['mac'])}</td><td>{E(w['ap'])}</td><td>{w['signal']} dBm</td></tr>"
+                 for w in sorted(weak, key=lambda w: w["signal"])[:10])
+    bands = " · ".join(f"{b.replace('GHZ', '')} GHz: {n}" for b, n in sorted(band.items()))
+    return (f'<section class="card"><h2>Devices</h2><p><b>{tot}</b> Wi-Fi clients ({E(bands)}) and about <b>{wired}</b> '
+            f'wired devices (MAC addresses on switch ports that aren\'t switch, AP or router links).</p>'
+            f'<p class="muted">Wi-Fi clients are read from each AP\'s client list at backup time. Signal: -30 to -60 dBm good, '
+            f'-60 to -70 fair, below -75 weak.</p>'
+            f'<div class="tbl"><table><tr><th>SSID</th><th>Clients</th></tr>{rows}</table></div>'
+            + (f'<h3>Weakest Wi-Fi clients</h3><div class="tbl"><table><tr><th>Device</th><th>MAC</th><th>AP</th>'
+               f'<th>Signal</th></tr>{wk}</table></div>' if wk else "")
+            + '</section>')
+
+def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monitor=None, aps=None):
     unreachable = unreachable or {}
+    aps = aps or {}
+    aps_by_sw = {}
+    for a in aps.values():
+        if a.get("switch") in snap:
+            aps_by_sw.setdefault(a["switch"], []).append(a)
+    for lst in aps_by_sw.values():
+        lst.sort(key=lambda a: port_key(a.get("port") or ""))
+    AW, AH, AGX, AGY, AOFF = 226, 76, 10, 8, 34
     sessions, events = monitor or ([], [])
     mon_count = {}
     for ts, sw, what in events:
         k = event_kind(what)
         mon_count.setdefault(sw, {}).setdefault(k, 0)
         mon_count[sw][k] += 1
-    W, H, GX, GY = 250, 118, 46, 150
+    W, H, GX, GY = 270, 118, 46, 150
     root = next((n for n, d in snap.items() if d.get("stp", {}).get("is_root")), None)
     routers = [o for o in topo["others"].get(root, []) if o["kind"] == "router"] if root else []
     TOP = 150 if routers else 40
@@ -63,17 +134,28 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
             parent.setdefault(b, a)
         elif lb < la:
             parent.setdefault(a, b)
-    maxw = max((len(v) for v in levels.values()), default=1)
-    width = max(maxw * (W + GX) + GX, 900)
+    # each switch takes a slot: its box, plus a grid of its APs to the right
+    slotw, sloth, apgrid = {}, {}, {}
+    for n in snap:
+        k = len(aps_by_sw.get(n, []))
+        rows = _ap_rows(k) if k else 0
+        cols = -(-k // rows) if k else 0
+        apgrid[n] = (rows, cols)
+        slotw[n] = W + (AOFF + cols * (AW + AGX) - AGX if k else 0)
+        sloth[n] = max(H, rows * (AH + AGY) - AGY) if k else H
+    totals = {lv: sum(slotw[n] for n in row) + GX * (len(row) - 1) for lv, row in levels.items()}
+    width = max(max(totals.values(), default=W) + 2 * GX, 900)
+    y = TOP
     for lv in sorted(levels):
         row = levels[lv]
         row.sort(key=lambda n: (xpos.get(parent.get(n), 0), n))
-        total = len(row) * W + (len(row) - 1) * GX
-        x0 = (width - total) / 2
-        for i, n in enumerate(row):
-            xpos[n] = x0 + i * (W + GX) + W / 2
-            ypos[n] = TOP + lv * (H + GY)
-    height = TOP + (max(levels, default=0) + 1) * (H + GY) - GY + 50
+        x = (width - totals[lv]) / 2
+        for n in row:
+            xpos[n] = x + W / 2
+            ypos[n] = y
+            x += slotw[n] + GX
+        y += max(sloth[n] for n in row) + GY
+    height = y - GY + 50
 
     # spread each switch's downward links along its bottom edge so labels don't pile up
     down = {}
@@ -176,9 +258,12 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
         svg.append(f'<text x="{x + 12:.0f}" y="{y + 76:.0f}" font-size="12" fill="var(--muted)">{E(line4)}</text>')
         ports = d.get("ports", {})
         upn = sum(1 for p in ports.values() if p.get("link"))
-        aps = [o for o in topo["others"].get(n, []) if o["kind"] == "ap"]
+        lldp_aps = [o for o in topo["others"].get(n, []) if o["kind"] == "ap"]
         other = [o for o in topo["others"].get(n, []) if o["kind"] != "ap"]
-        line5 = f"{upn} ports up · {len(aps)} AP{'s' if len(aps) != 1 else ''}" + (f" · {len(other)} other LLDP" if other else "")
+        poe = d.get("poe") or {}
+        line5 = f"{upn} ports up · {len(lldp_aps)} AP{'s' if len(lldp_aps) != 1 else ''}" + (f" · {len(other)} other" if other else "") \
+            + (f" · PoE {poe['used_w']:.0f} W" if poe.get("used_w") is not None else "") \
+            + (f" · CPU {(d.get('cpu') or {})['pct']:.0f}%" if (d.get("cpu") or {}).get("pct") is not None else "")
         svg.append(f'<text x="{x + 12:.0f}" y="{y + 94:.0f}" font-size="12" fill="var(--ap)">{E(line5)}</text>')
         mc = mon_count.get(n, {})
         if mc:
@@ -197,9 +282,56 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
         if nbad:
             svg.append(f'<text x="{x + 12:.0f}" y="{y + 110:.0f}" font-size="11.5" font-weight="700" '
                        f'fill="var(--bad)">{nbad} issue{"s" if nbad > 1 else ""} flagged</text>')
+    # access points: a grid to the right of their switch
+    for n, lst in aps_by_sw.items():
+        rows, cols = apgrid[n]
+        gx0 = xpos[n] + W / 2 + AOFF
+        gy0 = ypos[n]
+        my = ypos[n] + H / 2
+        svg.append(f'<line x1="{xpos[n] + W / 2:.0f}" y1="{my:.0f}" x2="{gx0 - 6:.0f}" y2="{my:.0f}" stroke="var(--ap)" stroke-width="2"/>'
+                   f'<line x1="{gx0 - 6:.0f}" y1="{gy0 + AH / 2:.0f}" x2="{gx0 - 6:.0f}" y2="{gy0 + (rows - 1) * (AH + AGY) + AH / 2:.0f}" stroke="var(--ap)" stroke-width="2"/>')
+        for i, a in enumerate(lst):
+            r, c = i // cols, i % cols
+            ax, ay = gx0 + c * (AW + AGX), gy0 + r * (AH + AGY)
+            p = snap[n]["ports"].get(a.get("port") or "", {})
+            bad = issues_by_port.get((n, a.get("port")))
+            stroke = "var(--bad)" if bad == "HIGH" else ("var(--warn)" if bad else "var(--ap)")
+            l2 = " · ".join(x for x in (a.get("ip"), a.get("model"), f"fw {a['firmware']}" if a.get("firmware") else "") if x)
+            l3 = " · ".join(x for x in (a.get("port"), p.get("speed"), (_w(p.get("poe_w")) + " PoE") if p.get("poe_w") is not None else "",
+                                        f"{p['link_downs']} link drops" if p.get("link_downs") else "") if x)
+            ch = a.get("channels") or {}
+            e = a.get("eth") or {}
+            cl = a.get("clients") or {}
+            l4 = " · ".join(x for x in (f"{cl['count']} clients" if cl.get("count") is not None else "",
+                                        f"up {a['uptime']}" if a.get("uptime") else "",
+                                        "ch " + "/".join(str(ch[b]) for b in ("2.4G", "5G", "6G") if b in ch) if ch else "",
+                                        f"{e.get('rx_err', 0) + e.get('tx_err', 0)} eth err" if e else "") if x)
+            svg.append(f'<rect x="{ax:.0f}" y="{ay:.0f}" width="{AW}" height="{AH}" rx="8" fill="var(--panel)" stroke="{stroke}" stroke-width="1.6"/>'
+                       f'<text x="{ax + 9:.0f}" y="{ay + 17:.0f}" font-size="12.5" font-weight="700" fill="var(--fg)">{E(a["name"])}</text>'
+                       f'<text x="{ax + 9:.0f}" y="{ay + 34:.0f}" font-size="10.5" fill="var(--muted)">{E(l2)}</text>'
+                       f'<text x="{ax + 9:.0f}" y="{ay + 50:.0f}" font-size="10.5" fill="var(--fg)">{E(l3)}</text>'
+                       f'<text x="{ax + 9:.0f}" y="{ay + 66:.0f}" font-size="10.5" fill="var(--ap)">{E(l4)}</text>')
     svg.append("</svg>")
 
     # ---------------------------------------------------------------- tables
+    ap_rows = ""
+    for a in sorted(aps.values(), key=lambda a: (a.get("switch") or "", port_key(a.get("port") or ""))):
+        p = snap.get(a.get("switch"), {}).get("ports", {}).get(a.get("port") or "", {})
+        e = a.get("eth") or {}
+        ch = a.get("channels") or {}
+        ap_rows += (f'<tr><td><b>{E(a["name"])}</b></td><td>{E(a.get("ip") or "")}</td><td>{E(a.get("model") or "")}</td>'
+                    f'<td>{E(a.get("firmware") or "")}</td><td>{E((a.get("switch") or "?") + " " + (a.get("port") or ""))}</td>'
+                    f'<td>{E(p.get("speed") or "")}</td><td>{E(_w(p.get("poe_w")))}</td>'
+                    f'<td>{E(str(p.get("link_downs", "")))}</td><td>{E(a.get("uptime") or "")}</td>'
+                    f'<td>{E(" / ".join(f"{b}: {ch[b]}" for b in ("2.4G", "5G", "6G") if b in ch))}</td>'
+                    f'<td>{E(str(e.get("rx_err", 0) + e.get("tx_err", 0)) if e else "")}</td>'
+                    f'<td>{E(_cl_cell(a))}</td></tr>')
+    ap_html = (f'<section class="card"><h2>Access points</h2><p class="muted">Read from each AP over SSH (status pages only). '
+               f'Link speed, PoE and link drops come from the switch port it is plugged into; the AP reports uptime in whole days.</p>'
+               f'<div class="tbl"><table><tr><th>AP</th><th>IP</th><th>Model</th><th>Firmware</th><th>Switch port</th><th>Link</th>'
+               f'<th>PoE</th><th>Link drops</th><th>Uptime</th><th>Channels</th><th>Eth errors</th><th>Wi-Fi clients</th></tr>{ap_rows}</table></div></section>'
+               + _clients_card(aps, snap, topo)
+               if ap_rows else "")
     sevc = {s: sum(1 for f in findings if f["severity"] == s) for s in SEV_ORDER}
     frows = "".join(
         f'<tr><td><span class="sev {f["severity"]}">{f["severity"]}</span></td><td>{E(f["id"])}</td>'
@@ -240,7 +372,7 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
                 f'<tr><td>{"<b>" if flag else ""}{E(pn)}{"</b>" if flag else ""}</td>'
                 f'<td class="{"up" if p.get("link") else "down"}">{E(p.get("speed") or ("up" if p.get("link") else "down"))}</td>'
                 f'<td>{E(p.get("stp_role", ""))} {E(p.get("stp_state", ""))}</td><td>{E(edge)}</td>'
-                f'<td>{E(str(p.get("pvid") or ""))}</td><td>{E(_vl(p))}</td><td>{E(neigh)}</td>'
+                f'<td>{E(str(p.get("pvid") or ""))}</td><td>{E(_vl(p))}</td><td>{E(_w(p.get("poe_w")) if p.get("poe_w") else "")}</td><td>{E(neigh)}</td>'
                 + (f'<td><span class="sev {flag}">{flag}</span></td>' if flag else "<td></td>") + "</tr>")
         notes = "".join(f'<p class="muted">{E(x)}</p>' for x in d.get("notes", []))
         stp = d.get("stp", {})
@@ -248,9 +380,10 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
             f'<section class="card"><h2>{E(n)} <span class="muted">{E(d.get("ip", ""))} · {E(d.get("model") or "")} · fw {E(d.get("firmware") or "?")}</span></h2>'
             f'<p class="muted">Spanning tree {E(stp.get("mode") or "")}, priority {stp.get("bridge_prio", "?")}, '
             f'{"ROOT" if stp.get("is_root") else "root port " + E(stp.get("root_port") or "?")}, '
-            f'{stp.get("tc_count", "?")} topology changes, last {fmt_dur(stp.get("tc_since_s"))} ago.</p>{notes}'
+            f'{stp.get("tc_count", "?")} topology changes, last {fmt_dur(stp.get("tc_since_s"))} ago.</p>'
+            f'{_cpu_line(d.get("cpu"))}{notes}'
             f'<div class="tbl"><table><tr><th>Port</th><th>Link</th><th>STP</th><th>Edge</th><th>PVID</th>'
-            f'<th>VLANs</th><th>Connected to</th><th></th></tr>{"".join(rows)}</table></div></section>')
+            f'<th>VLANs</th><th>PoE</th><th>Connected to</th><th></th></tr>{"".join(rows)}</table></div></section>')
     mon_html = _monitor_section(list(snap), sessions, events)
     unr = "".join(f"<li><b>{E(k)}</b>: {E(v)}</li>" for k, v in unreachable.items())
     now = dt.datetime.now().strftime("%b %d, %Y %H:%M")
@@ -259,12 +392,14 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
 <style>{CSS}</style></head><body><div class="wrap">
 <header><h1>{E(site_name)} network map</h1>
 <div class="sub">Built from the switches' own LLDP, spanning-tree and VLAN tables (backup {E(backup_stamp)}), generated {now}.
-Only switches in your list are drawn; APs and other devices are counted on each switch and listed in the port tables.</div></header>
+Switches in your list are drawn with the access points they power (APs read over SSH); other devices are listed in the port tables.</div></header>
 {f'<section class="card"><h2>Switches that could not be read</h2><ul>{unr}</ul></section>' if unr else ''}
 <section class="card diagram">{''.join(svg)}
 <div class="legend"><span><i class="sw"></i>switch link (ports at each end)</span><span><i class="sw blk"></i>blocked by spanning tree / problem</span>
-<span><i class="dot" style="background:var(--root)"></i>root switch</span><span><i class="dot" style="background:var(--bad)"></i>switch with a HIGH finding</span></div></section>
+<span><i class="dot" style="background:var(--root)"></i>root switch</span><span><i class="dot" style="background:var(--bad)"></i>switch with a HIGH finding</span>
+<span><i class="dot" style="background:var(--ap)"></i>access point (port · link · PoE · uptime · channels)</span></div></section>
 {mon_html}
+{ap_html}
 <section class="card"><h2>Findings: {sevc['HIGH']} high, {sevc['MEDIUM']} medium, {sevc['LOW']} low, {sevc['INFO']} info</h2>
 <div class="tbl"><table><tr><th>Severity</th><th>ID</th><th>Switch</th><th>Port</th><th>Last seen</th><th>What</th></tr>{frows or '<tr><td colspan=6>No problems found.</td></tr>'}</table></div></section>
 <section class="card"><h2>Switch-to-switch links</h2><div class="tbl"><table><tr><th>End A</th><th>End B</th><th>Speed</th><th>VLANs at A</th><th>VLANs at B</th></tr>{link_rows}</table></div></section>

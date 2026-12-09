@@ -28,6 +28,7 @@ COMMANDS = {
         "show ip igmp snooping globals",
         "show current running-config",
         "show logging",
+        "show system utilization",   # CPU + memory (instant reading; more samples in core.collect_iss)
     ],
     "fastpath": [
         "show version",
@@ -45,6 +46,9 @@ COMMANDS = {
         "show igmpsnooping querier",
         "show running-config",
         "show logging buffered",
+        "show poe",                 # PoE models only; others answer "invalid input"
+        "show poe port info all",
+        "show process cpu",          # CPU (5 s / 60 s / 5 min averages) + memory
     ],
 }
 
@@ -507,12 +511,58 @@ def parse_fastpath(out):
                 p[key] = int(v)
         p["counters_age_s"] = _secs_from_words(_g(r"Time Since Counters Last Cleared\.+\s*(.+)$", blk))
 
+    parse_fastpath_poe(out, d, ports)
     lg = out.get("show logging buffered", "")
     d["logs"] = parse_logs(lg, "fastpath")
     d["logs"]["severity"] = None
     d["logs"]["buffer"] = _g(r"Buffered Log Threshold \(lines\)\s*:\s*(\d+)", lg)
     _drop_lags(ports)
     return d
+
+
+POE_PORT_RE = re.compile(
+    r"^(\d+/\d+/\d+)\s+(?:Yes|No)\s+\d+\s+(\S+)\s+(\d+)\s+\d+\s+\d+\s+(\d+)\s+(.+?)\s{2,}(.+?)\s*$", re.M)
+
+
+def parse_fastpath_poe(out, d, ports):
+    """'show poe' (totals) and 'show poe port info all' (per port). Absent on non-PoE models."""
+    g = out.get("show poe", "")
+    used = _g(r"^Total Power Consumed\.+\s*([\d.]+)", g)
+    if used is None:
+        return
+    d["poe"] = {"used_w": float(used),
+                "available_w": float(_g(r"^Total Power Available\.+\s*([\d.]+)", g) or 0) or None,
+                "threshold_w": float(_g(r"^Threshold Power\.+\s*([\d.]+)", g) or 0) or None}
+    for m in POE_PORT_RE.finditer(out.get("show poe port info all", "")):
+        pn = m.group(1)
+        if pn in ports:
+            ports[pn].update({"poe_w": int(m.group(3)) / 1000.0, "poe_class": m.group(2),
+                              "poe_status": m.group(5).strip(), "poe_fault": m.group(6).strip(),
+                              "poe_temp_c": int(m.group(4))})
+
+
+def parse_ap(text):
+    """Araknis AP menu CLI (AN-830 / AN-520 etc.): the 'stat' pages read by apcollect."""
+    ap = {"model": _g(r"Device Name -- (\S+)", text), "serial": _g(r"Serial Number -- (\S+)", text),
+          "mac": norm_mac(_g(r"Ethernet MAC -- (\S+)", text) or ""),
+          "firmware": _g(r"Firmware Version -- (\S+)", text),
+          "clock": _g(r"Current Time -- (.+?)\s*$", text), "channels": {}}
+    up = _g(r"\d+:\d+:\d+\s+up\s+(.+?)\s*$", text)
+    ap["uptime"] = up
+    days = _g(r"(\d+)\s+day", up or "")
+    hm = re.search(r"(\d+):(\d+)", up or "")
+    mins = _g(r"(\d+)\s+min", up or "")
+    if up:
+        s = int(days or 0) * 86400 + (int(hm.group(1)) * 3600 + int(hm.group(2)) * 60 if hm else 0) + int(mins or 0) * 60
+        ap["uptime_s"] = s
+        ap["uptime_days_only"] = bool(days) and not hm and not mins   # CLI may give whole days only
+    eth = re.search(r"^eth0\s[\s\S]*?RX packets:(\d+) errors:(\d+) dropped:(\d+)[\s\S]*?TX packets:(\d+) errors:(\d+) dropped:(\d+)", text, re.M)
+    if eth:
+        ap["eth"] = {"rx": int(eth.group(1)), "rx_err": int(eth.group(2)), "rx_drop": int(eth.group(3)),
+                     "tx": int(eth.group(4)), "tx_err": int(eth.group(5)), "tx_drop": int(eth.group(6))}
+    for band, ch in re.findall(r"===== channel(\d)[\s\S]*?Current Frequency:[\d.]+ GHz \(Channel (\d+)\)", text):
+        ap["channels"][{"2": "2.4G", "5": "5G", "6": "6G"}[band]] = int(ch)
+    return ap
 
 
 def _drop_lags(ports):
@@ -609,12 +659,63 @@ def split_raw(text):
     return {k: "\n".join(v).strip("\n") for k, v in outs.items()}
 
 
+# ===================================================================== CPU
+def parse_cpu(family, out):
+    """{pct, window, samples, mem_pct, mem_free_kb, top: [[task, pct]]} or None.
+    FASTPATH gives true 5 s / 60 s / 5 min averages. ISS (AN-320) only gives an instant
+    reading, so core.collect_iss takes several and they are averaged here."""
+    if family == "fastpath":
+        o = out.get("show process cpu", "") or ""
+        t = re.search(r"Total CPU Utilization\s+([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%", o)
+        if not t:
+            return None
+        r = {"pct": float(t.group(3)), "pct_5s": float(t.group(1)), "pct_60s": float(t.group(2)),
+             "window": "5-minute average", "samples": 1}
+        top = []
+        for m in re.finditer(r"^\s*\d+\s+(\S+)\s+[\d.]+%\s+[\d.]+%\s+([\d.]+)%", o, re.M):
+            top.append([m.group(1).strip("()"), float(m.group(2))])
+        r["top"] = sorted(top, key=lambda x: -x[1])[:3]
+        fr = re.search(r"^free\s+(\d+)", o, re.M)
+        al = re.search(r"^alloc\s+(\d+)", o, re.M)
+        if fr and al:
+            r["mem_free_kb"] = int(fr.group(1))
+            r["mem_pct"] = round(100 * int(al.group(1)) / (int(al.group(1)) + int(fr.group(1))), 1)
+        return r
+    if family == "iss":
+        busy, mem = [], None
+        for k in sorted(out):
+            if not k.startswith("show system utilization"):
+                continue
+            o = out[k] or ""
+            i = re.search(r"^idle\s*:\s*([\d.]+)", o, re.M)
+            if i:
+                busy.append(round(100 - float(i.group(1)), 1))
+            tot = re.search(r"^total\s*:\s*(\d+)", o, re.M)
+            fr = re.search(r"^free\s*:\s*(\d+)", o, re.M)
+            us = re.search(r"^used\s*:\s*(\d+)", o, re.M)
+            if tot and us:
+                mem = (int(tot.group(1)), int(us.group(1)), int(fr.group(1)) if fr else None)
+        if not busy:
+            return None
+        r = {"pct": round(sum(busy) / len(busy), 1), "max": max(busy), "readings": busy,
+             "window": f"average of {len(busy)} instant reading{'s' if len(busy) != 1 else ''}",
+             "samples": len(busy)}
+        if mem:
+            r["mem_pct"] = round(100 * mem[1] / mem[0], 1)
+            r["mem_free_kb"] = mem[2]
+        return r
+    return None
+
+
 def parse(family, out):
     try:
-        if family == "iss":
-            return parse_iss(out)
-        if family == "fastpath":
-            return parse_fastpath(out)
+        if family in ("iss", "fastpath"):
+            d = parse_iss(out) if family == "iss" else parse_fastpath(out)
+            try:
+                d["cpu"] = parse_cpu(family, out)
+            except Exception:
+                d["cpu"] = None
+            return d
     except Exception as e:  # never let one odd output kill a run
         return {"family": family, "ports": {}, "vlans": {}, "lldp": [], "stp": {}, "logs": {},
                 "notes": [f"Could not read this switch's output ({e}). The raw backup file is still saved."],

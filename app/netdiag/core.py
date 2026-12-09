@@ -14,6 +14,7 @@ import datetime as dt
 import json
 import os
 import re
+import time
 import stat
 
 from . import parsers
@@ -146,12 +147,36 @@ class Site:
         b = os.path.join(self.dir, "backups")
         return sorted([x for x in os.listdir(b) if os.path.isdir(os.path.join(b, x))], reverse=True)
 
+    def backup_has_data(self, st):
+        """True if at least one switch was read in this backup."""
+        folder = os.path.join(self.dir, "backups", st)
+        try:
+            return any(f.endswith(".parsed.json") for f in os.listdir(folder))
+        except OSError:
+            return False
+
+    def failed_attempts(self):
+        """Backups newer than the newest good one in which no switch was read."""
+        out = []
+        for st in self.backups():
+            if self.backup_has_data(st):
+                break
+            out.append(st)
+        return out
+
     def load_snapshot(self, which=None):
-        """Return (stamp, {name: parsed}, unreachable) for the newest (or named) backup."""
+        """Return (stamp, {name: parsed}, unreachable) for the newest backup in
+        which at least one switch was read (or the named backup). A backup where
+        every switch failed is skipped, so it can't hide the last good one."""
         lst = self.backups()
         if not lst:
             return None, {}, {}
-        st = which or lst[0]
+        if not which:
+            good = [s for s in lst if self.backup_has_data(s)]
+            if not good:
+                return None, {}, {}
+            which = good[0]
+        st = which
         folder = os.path.join(self.dir, "backups", st)
         snap = {}
         for f in sorted(os.listdir(folder)):
@@ -161,6 +186,30 @@ class Site:
                     snap[d["name"]] = int_vlan_keys(d)
         summ = load_json(os.path.join(folder, "summary.json"), {}) or {}
         return st, snap, summ.get("unreachable", {})
+
+    def load_clients(self, st):
+        """{AP name: [Wi-Fi clients]} saved with a backup (empty for older backups)."""
+        folder = os.path.join(self.dir, "backups", st or "")
+        out = {}
+        if st and os.path.isdir(folder):
+            for f in sorted(os.listdir(folder)):
+                if f.endswith(".clients.json") and f.startswith("AP_"):
+                    out[f[3:-len(".clients.json")]] = load_json(os.path.join(folder, f), [])
+        return out
+
+    def load_aps(self, st):
+        """({name: parsed AP}, {name: error}) saved with a backup (empty for older backups)."""
+        folder = os.path.join(self.dir, "backups", st or "")
+        if not st or not os.path.isdir(folder):
+            return {}, {}
+        aps = {}
+        for f in sorted(os.listdir(folder)):
+            if f.endswith(".ap.json"):
+                d = load_json(os.path.join(folder, f), {})
+                if d.get("name"):
+                    aps[d["name"]] = d
+        summ = load_json(os.path.join(folder, "summary.json"), {}) or {}
+        return aps, summ.get("ap_errors", {})
 
 
 def int_vlan_keys(d):
@@ -284,6 +333,11 @@ def collect_iss(runner, outputs, progress=None, name=""):
     igv = []
     for vid in sorted({int(x) for x in re.findall(r"Vlan ID\s*:\s*(\d+)", "\n".join(vl))}):
         igv.append(run(f"show ip igmp snooping vlan {vid}"))
+    # CPU: the AN-320 only gives an instant reading, so take a few more, 3 s apart
+    # (the first one is in COMMANDS). Averaged by parsers.parse_cpu.
+    for i in range(2, 6):
+        time.sleep(3)
+        outputs[f"show system utilization ({i})"] = run("show system utilization")
     outputs["show interfaces counters ports"] = "\n".join(cnt)
     outputs["show ip igmp snooping vlans"] = "\n".join(igv)
     outputs["show interfaces status"] = "Port Status\n" + "\n".join(status_lines)
@@ -427,7 +481,16 @@ def collect_all(site, progress=None, only=None):
                 snap[name] = parsed
             else:
                 unreachable[name] = err
+    ap_errors = {}
+    if snap and not only:
+        # access points the switches see over LLDP (read-only status pages)
+        from . import analysis, apcollect
+        try:
+            _, ap_errors = apcollect.collect_aps(site, snap, analysis.build_topology(snap), folder, progress)
+        except Exception as e:
+            ap_errors = {"(all APs)": f"AP read failed: {e}"}
     site.save()
     save_json(os.path.join(folder, "summary.json"),
-              {"stamp": st, "switches": [s["name"] for s in targets], "unreachable": unreachable})
+              {"stamp": st, "switches": [s["name"] for s in targets], "unreachable": unreachable,
+               "ap_errors": ap_errors})
     return st, snap, unreachable
