@@ -470,8 +470,13 @@ def do_backup(site):
 def analyse(site, st, snap, un):
     """Run the checks with real times: the backup's stamp and any monitor-mode events."""
     aps, ap_err = site.load_aps(st)
+    prev = None
+    older = [b for b in site.backups() if b < st and site.backup_has_data(b)]
+    if older:
+        pst, psnap, _ = site.load_snapshot(older[0])
+        prev = (pst, psnap)
     return analysis.analyse(snap, unreachable=un, stamp=st, monitor=monitor.load_events(site.dir),
-                            storm=storm.latest(site.dir), aps=aps, ap_errors=ap_err)
+                            storm=storm.latest(site.dir), aps=aps, ap_errors=ap_err, prev=prev)
 
 
 def write_report(site, st, snap, un):
@@ -705,6 +710,7 @@ def do_monitor(site):
             if m:
                 by_mac[m] = n
     iv = ui.ask_int("Seconds between checks (10-300)", 15, 10, 300)
+    mins = ui.ask_int("Stop by itself after how many minutes? (0 = only when you press Q)", 0, 0, 1440)
     # ARP over a VPN: the tunnel is routed, so the site's ARP never reaches this computer.
     # Measure it on a Mac at the site instead (the Savant host), over key-based SSH.
     cur = site.meta.get("arp_host") or ""
@@ -740,7 +746,8 @@ def do_monitor(site):
         if not wifi_aps:
             ui.warn("No AP login saved; Wi-Fi tracking skipped.")
     ui.say("Starting. Press Q (or Enter) to stop and come back to this menu.")
-    logp, changes, evp = monitor.run(site, ui, iv, by_mac, snap, arp_host=arp_host, wifi_aps=wifi_aps)
+    logp, changes, evp = monitor.run(site, ui, iv, by_mac, snap, arp_host=arp_host, wifi_aps=wifi_aps,
+                                     max_minutes=mins)
     ui.say("")
     ui.ok(f"Monitor stopped. {len(changes)} event(s) recorded.")
     ui.say(f"Event log:     {logp}")

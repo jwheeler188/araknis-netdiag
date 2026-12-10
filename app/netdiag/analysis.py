@@ -192,14 +192,19 @@ NOTE_COUNT = "count only (switch keeps no time)"
 
 
 def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None, storm=None,
-            aps=None, ap_errors=None):
+            aps=None, ap_errors=None, prev=None):
     """stamp: the backup's stamp (when it was read), used to turn 'N seconds ago' and the
     switches' own clocks into real times. monitor: (sessions, events) from monitor.load_events;
     monitor events newer than the backup move a finding's 'last seen' forward.
-    storm: the latest result of the live broadcast check (storm.latest), if any."""
+    storm: the latest result of the live broadcast check (storm.latest), if any.
+    prev: (stamp, snap) of the previous good backup, if any. Used to spot a switch whose
+    'time since topology change' timer reset although its change count didn't go up."""
     topo = build_topology(snap)
     F = []
     taken = backup_time(stamp)
+    prev_stamp, prev_snap = prev or (None, {})
+    prev_taken = backup_time(prev_stamp)
+    gap = (taken - prev_taken).total_seconds() if (taken and prev_taken and taken > prev_taken) else None
 
     def add(sev, sw, title, detail, port=None, fixes=None, last=None, note=None):
         F.append({"severity": sev, "switch": sw, "port": port, "title": title,
@@ -274,6 +279,15 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
     for name, d in snap.items():
         stp = d.get("stp", {})
         tc, up, since = stp.get("tc_count"), d.get("uptime_s"), stp.get("tc_since_s")
+        # Some Araknis firmware resets the 'time since topology change' timer without counting a
+        # change. If the count is the same as in the previous backup, the last real change is
+        # the one that backup saw, so use its age instead of the reset timer.
+        pst = (prev_snap.get(name) or {}).get("stp", {})
+        timer_only = bool(gap and since is not None and since < gap and tc is not None
+                          and pst.get("tc_count") == tc and pst.get("tc_since_s") is not None)
+        reset_at = since
+        if timer_only:
+            since = pst["tc_since_s"] + gap
         if tc is not None and up and tc >= 5:      # a few changes after a reboot are normal
             per_day = tc / max(up / 86400, 0.04)
             quiet = since is not None and since > 86400
@@ -292,6 +306,13 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
                         f"{tc} topology changes in the {_fmt_dur(up)} since the switch started (about {per_day:.1f} a day)",
                         "Higher than expected for a stable network. Check the edge-port findings." + tail, **tcl)
                 f["kind"] = "tc"
+        if timer_only:
+            add("INFO", name, f"The 'time since topology change' timer reset {_fmt_dur(reset_at)} before this "
+                              f"backup, but the change count didn't go up (still {tc})",
+                f"The count was also {tc} in the previous backup ({prev_stamp}), so no topology change was "
+                "counted. The findings use the last counted change instead "
+                f"({_fmt_dur(since)} before this backup). Monitor mode shows whether the count moves.",
+                last=t_ago(name, reset_at), note="timer reset (switch's own timer)")
         if since is not None and since < 3600:
             add("MEDIUM", name, f"Spanning tree changed {_fmt_dur(since)} ago",
                 "Something changed very recently (a cable, a reboot, or an instability). "

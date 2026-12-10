@@ -1,4 +1,4 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.2b (beta)
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.3b (beta)
 =====================================================
 
 BETA: PLEASE READ
@@ -100,7 +100,8 @@ Default usernames: Araknis switches usually use "araknis"; Netgear usually uses 
                                     local time), or says it's a setting or a count with no time.
   5  Review suggested fixes  ........  approve fixes into the apply plan.
   6  Monitor spanning tree live  ....  leave it running; press Q (or Enter) to stop and
-                                    go back to the menu. Also shows each switch's CPU and the
+                                    go back to the menu, or give it a time limit in minutes
+                                    when it starts (0 = no limit). Also shows each switch's CPU and the
                                     broadcasts (ARP) coming from the router, and records every
                                     reading to an evidence file. Its events also appear in the diagram.
   7  Network diagram  ...............  opens in your browser. APs appear beside the switch they
@@ -319,8 +320,11 @@ What to watch for
     screen clearing, the NETDIAG start-up banner and the "more" stops are all turned
     off (NO_COLOR=1 also turns colours off). The screen width comes from the terminal,
     or from the COLUMNS variable.
-  * Monitor mode and the storm check measure live. With piped input, monitor mode can't
-    see the Q key; stop it with Ctrl+C, which also ends the program.
+  * Monitor mode and the storm check measure live. Monitor mode asks for a time limit
+    (minutes, 0 = none) after the polling interval, so an unattended run stops by itself.
+    With piped input it also stops on the next line it reads (e.g. "q" sent later) on
+    Mac/Linux; when the input runs out it keeps going until the time limit. Ctrl+C
+    also stops it, but ends the program too.
   * The Actions menu still needs the typed YES and CONFIRM. Piping those in works, but
     while the tool is in beta, please apply changes by hand only, watching each step.
   * Command-line options: netdiag.py --selftest runs a quick offline self-check and

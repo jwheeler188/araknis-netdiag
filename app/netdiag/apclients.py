@@ -5,7 +5,7 @@ SSID, name, IP, signal and traffic. Nothing is ever changed on the AP.
 
   AN-830 style (React web UI):  POST /api/gui/sys/login  -> token (expires after ~10-15 min)
                                 GET  /api/gui/wireless/stations
-  AN-520-AP-O style (LuCI UI):  POST /cgi-bin/luci/html (username, password) -> session URL (stok)
+  LuCI style (AN-520-AP-O, AN-820-AP-I fw 2.x):  POST /cgi-bin/luci/html (username, password) -> session URL (stok)
                                 POST <session>/ajax_client  (empty body)
 
 The login is kept and reused; it is renewed only when the AP says it has expired, so the
@@ -14,6 +14,7 @@ AP's own log doesn't fill with a login line every minute.
 import http.cookiejar
 import json
 import ssl
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -64,8 +65,9 @@ def parse_520(j):
 
 
 def kind_for(model):
-    """'520' for the LuCI-based outdoor APs, '830' (the newer web API) for everything else."""
-    return "520" if model and "520" in model else "830"
+    """'520' for the LuCI-based APs (AN-520, AN-820), '830' (the newer web API) for everything else.
+    An AP that turns out to be the other kind is switched over at login (see APWeb.login)."""
+    return "520" if model and ("520" in model or "820" in model) else "830"
 
 
 class APWeb:
@@ -92,7 +94,13 @@ class APWeb:
             self.base = url.split("/html/")[0] + "/html/"
         else:
             body = json.dumps({"login": {"username": self.user, "password": self.pw}}).encode()
-            _, raw = self._req(f"https://{self.ip}/api/gui/sys/login", body, {"Content-Type": "application/json"})
+            try:
+                _, raw = self._req(f"https://{self.ip}/api/gui/sys/login", body, {"Content-Type": "application/json"})
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    raise
+                self.kind = "520"         # no newer web API on this AP: it uses the LuCI pages
+                return self.login()
             tok = ((json.loads(raw or b"{}") or {}).get("login") or {}).get("token")
             if not tok:
                 raise RuntimeError("the AP refused the web login")

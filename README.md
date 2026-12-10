@@ -4,7 +4,7 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
-> **Beta 0.0.2b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+> **Beta 0.0.3b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
 
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 
@@ -23,7 +23,7 @@ Point it at your switches, back them up, and it tells you in plain English what 
 - **Switch CPU and memory**: every backup reads each switch's processor load (AN-9xx / Netgear: 5 s, 1 minute and 5 minute averages plus the busiest tasks; AN-3xx: averaged instant readings) and flags a busy switch, which can miss spanning-tree messages.
 - **Access points and PoE**: reads every Araknis AP the switches see over LLDP (SSH status pages only: uptime, Ethernet errors, channels) and its connected **Wi-Fi clients** (band, SSID, name, IP, signal) over the AP's web API, read-only. PoE watts per port and per switch against its budget. The diagram shows APs beside their switch and a Devices card (clients by SSID, wired device count, weakest clients).
 - **ARP / broadcast storm check**: measures broadcasts per second on every port, live, and shows where they enter the network (router, AP or device).
-- **Monitor mode**: watches spanning tree on every switch live and logs every root change, topology change and switch that stops answering. Once a minute it also reads each switch's CPU, the broadcasts (ARP) entering from the router port and, optionally, the ARP counters of a Mac at the site over SSH (ARP can't be captured over a VPN). It can track Wi-Fi clients too: every join, leave, roam, band and IP change, with signal. **Every run writes an evidence file** (CSV) with every reading and event, ready to hand to a support technician. Press Q to go back to the menu.
+- **Monitor mode**: watches spanning tree on every switch live and logs every root change, topology change and switch that stops answering. Once a minute it also reads each switch's CPU, the broadcasts (ARP) entering from the router port and, optionally, the ARP counters of a Mac at the site over SSH (ARP can't be captured over a VPN). It can track Wi-Fi clients too: every join, leave, roam, band and IP change, with signal. **Every run writes an evidence file** (CSV) with every reading and event, ready to hand to a support technician. Press Q to go back to the menu, or give it a time limit in minutes when it starts.
 - **Network diagram**: an HTML map with findings, port tables and a timeline of everything monitor mode has seen. Print it to PDF from your browser.
 - **Suggested fixes and an apply plan**: approve fixes in Diagnostics, then apply them one switch at a time from Actions, with before/after copies and a check of the result. It refuses changes that could cut off a switch, such as making an uplink an edge port.
 - **VPN fix**: Araknis routers' OpenVPN tunnel often drops full-size packets, so big transfers stall. The tool can set MTU 1200 in the VPN profiles on your computer.
@@ -72,7 +72,7 @@ These were made with a demo site and made-up switches (documentation IP addresse
 
 - Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
 - Araknis AN-9xx (including newer AN-920 firmware) and Netgear M4250 / M4350
-- Araknis access points (AN-830, AN-520-AP-O and others with the Araknis SSH menu), optional
+- Araknis access points (AN-830, AN-820-AP-I, AN-520-AP-O and others with the Araknis SSH menu), optional
 - SSH (preferred) or Telnet turned on in each switch, and SSH in each AP you want included
 - macOS, Windows or Linux with Python 3.8 or newer
 
@@ -143,7 +143,7 @@ In Diagnostics, `2` is the spanning-tree summary and `4` the problem check; foll
 - **When the input runs out**, a menu quits or goes back, questions with a default take the default, and a question with no default stops the program with `Input ended before this question was answered: ...`.
 - **Passwords are not read from the pipe when you're in a terminal.** The password prompt reads the keyboard directly (always on Windows; on Mac/Linux whenever a terminal is attached), so a password line in your answers would be taken as the answer to the next question. For unattended runs, let the tool save that site's passwords (Site setup). Only with no terminal at all (cron, a scheduled task) does Mac/Linux read the password from the pipe, with a warning that it may be echoed.
 - **Send the output somewhere** (`> file`, `| tee file`, `| less`). When the output is a screen, long screens stop at `Enter = more, Q = stop` and each stop uses up one answer line. When it isn't, colours, screen clearing, the NETDIAG start-up banner and those stops are turned off. `NO_COLOR=1` also turns colours off, and `COLUMNS` sets the width.
-- **Monitor mode and the storm check are live.** With piped input, monitor mode can't see the Q key; stop it with Ctrl+C, which also ends the program.
+- **Monitor mode and the storm check are live.** Monitor mode asks for a time limit (minutes, 0 = none) right after the polling interval, so an unattended run stops by itself. With piped input it also stops on the next line it reads (for example a `q` sent later) on Mac/Linux; when the input runs out it keeps going until the time limit. Ctrl+C also stops it, but ends the program too.
 - **Actions still need the typed `YES` and `CONFIRM`.** Piping them in works, but while the tool is in beta please apply changes by hand only, watching each step.
 - **Command-line options:** `netdiag.py --selftest` runs an offline self-check and exits; the START HERE launchers accept `--repair` to reinstall. Everything else goes through the menus.
 

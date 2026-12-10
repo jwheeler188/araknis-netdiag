@@ -125,10 +125,24 @@ class _Keys:
                 self.ok = False
 
     def wait(self, secs):
-        """Wait up to secs; return the key pressed (lower case) or None."""
+        """Wait up to secs; return the key pressed (lower case) or None.
+        When the answers are piped in (no keyboard), a line of input still stops it:
+        on Mac/Linux it is read as soon as it arrives; the end of the input is ignored."""
         end = time.time() + secs
         if not self.ok:
-            time.sleep(secs)
+            if os.name != "nt" and not getattr(self, "eof", False):
+                import select
+                try:
+                    r, _, _ = select.select([sys.stdin], [], [], max(0, end - time.time()))
+                except (OSError, ValueError):
+                    r = []
+                if r:
+                    line = sys.stdin.readline()
+                    if not line:
+                        self.eof = True           # input finished: keep running until the time limit
+                    else:
+                        return (line.strip()[:1] or "\n").lower()
+            time.sleep(max(0, end - time.time()))
             return None
         if os.name == "nt":
             import msvcrt
@@ -154,7 +168,9 @@ class _Keys:
 STOP_KEYS = ("q", "\r", "\n", "\x1b")
 
 
-def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=60, wifi_aps=None, wifi_every=60):
+def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=60, wifi_aps=None, wifi_every=60,
+        max_minutes=0):
+    """max_minutes: stop by itself after this long (0 = run until Q / Enter / Ctrl+C)."""
     by_mac = by_mac or {}
     snap = snap or {}
     names = {}
@@ -184,6 +200,8 @@ def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=
             v = "" if v is None else str(v)
             vals.append('"' + v.replace('"', "'") + '"' if ("," in v or '"' in v) else v)
         with lock:
+            if evf.closed:                # a login that was still timing out when the monitor stopped
+                return
             evf.write(",".join(vals) + "\n")
             evf.flush()
 
@@ -207,6 +225,8 @@ def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=
     def log(sw, what):
         ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with lock:
+            if logf.closed:
+                return
             events.append((ts, sw, what))
             logf.write(f"{ts}\t{sw}\t{what}\n")
             logf.flush()
@@ -403,7 +423,8 @@ def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=
         while True:
             ui.clear()
             ui.header(f"MONITOR MODE  -  {site.name}  -  polling every {interval}s  -  "
-                      f"running {fmt_dur(time.time() - start)}")
+                      f"running {fmt_dur(time.time() - start)}"
+                      + (f" of {fmt_dur(max_minutes * 60)}" if max_minutes else ""))
             ui.say("Read-only.  " + ui.bold("Press Q (or Enter) to stop and go back to the menu."))
             ui.say(f"Recording everything to: {evp}")
             ui.say("")
@@ -452,6 +473,12 @@ def run(site, ui, interval=15, by_mac=None, snap=None, arp_host=None, cpu_every=
                 ui.say(ui.green("  No spanning-tree changes since monitoring started."))
             k = keys.wait(2)
             if k in STOP_KEYS:
+                break
+            if max_minutes and time.time() - start >= max_minutes * 60:
+                with lock:
+                    logf.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}\t-\tmonitor stopped: time limit "
+                               f"({max_minutes} min) reached\n")
+                    logf.flush()
                 break
     except KeyboardInterrupt:
         pass
