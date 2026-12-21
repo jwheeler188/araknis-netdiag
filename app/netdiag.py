@@ -38,6 +38,19 @@ def selftest():
                                                     "mgmt_ip": "10.0.0.1"}])
     t = analysis.build_topology({"a": udm})
     assert t["others"]["a"][0]["kind"] == "router" and not t["unknown_switches"]["a"], "UniFi gateway not recognised"
+    # access points and MOTU AVB switches must not be suggested as edge ports; other devices still are
+    def edge_ports(sw):
+        return [fx["port"] for x in analysis.analyse({"a": sw})[1] for fx in x["fixes"] if fx["op"] == "edge_on"]
+    assert edge_ports(dict(iss, name="a", ip="10.0.0.1")) == ["Gi0/3"], "plain device not suggested as edge"
+    ap = dict(iss, name="a", ip="10.0.0.1", lldp=[{"local": "Gi0/3", "chassis": "14:3f:c3:00:00:02", "caps": "B,W,R,S",
+                                                   "remote_port": "eth0", "sysname": "AN-820-AP-I", "mgmt_ip": ""}])
+    assert edge_ports(ap) == [], "access point suggested as edge"
+    for fam, cmd, line, port in (
+            ("iss", "show mac-address-table", "1       00:01:F2:00:00:01   Learnt                       Gi0/3", "Gi0/3"),
+            ("fastpath", "show mac-addr-table", "1       00:01:F2:00:00:01  1/0/3                 3        Learned", "1/0/3")):
+        assert parsers.parse(fam, {cmd: line})["ports"][port]["motu"], "MOTU MAC not recognised"
+    motu = dict(iss, name="a", ip="10.0.0.1", ports={"Gi0/3": dict(iss["ports"]["Gi0/3"], motu=True)})
+    assert edge_ports(motu) == [], "MOTU switch suggested as edge"
     lines, save = actions.commands_for("iss", [{"op": "edge_on", "port": "Gi0/3"}])
     assert "spanning-tree portfast" in lines
     link = [{"op": "switch_link", "port": "Gi0/1"}]

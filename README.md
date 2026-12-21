@@ -4,7 +4,7 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
-> **Beta 0.0.4b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+> **Beta 0.0.5b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
 
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 

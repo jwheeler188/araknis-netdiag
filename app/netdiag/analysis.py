@@ -401,7 +401,12 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
                         "port is safe and stops router reboots counting as topology changes - add that "
                         "by hand in the Actions menu.", port=pn)
                 continue
-            if p.get("edge_cfg") is False and fam == "fastpath" and p.get("auto_edge") and not p.get("bpdu_rx"):
+            # Access points and MOTU AVB switches are meant to stay non-edge
+            leave_non_edge = p.get("motu") or any(
+                o["local"] == pn and o["kind"] == "ap" for o in topo["others"][name])
+            if p.get("edge_cfg") is False and leave_non_edge:
+                pass
+            elif p.get("edge_cfg") is False and fam == "fastpath" and p.get("auto_edge") and not p.get("bpdu_rx"):
                 auto_edge_ports.append(pn)
                 bpduguard_needed = True
             elif p.get("edge_cfg") is False:

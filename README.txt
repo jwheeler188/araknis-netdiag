@@ -1,4 +1,4 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.4b (beta)
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.5b (beta)
 =====================================================
 
 BETA: PLEASE READ
@@ -153,6 +153,8 @@ The tool refuses some changes outright, even if you ask:
   * Araknis only applies a new edge (PortFast) setting after the port's link goes down
     and up again, for example when the device on it reboots. The tool can "bounce" the
     port for you, but if the device is powered by the switch (PoE) it will reboot.
+  * Access points and MOTU AVB switches are left as non-edge ports on purpose, so the check
+    doesn't suggest PortFast for them. APs are recognised by LLDP and MOTU by its MAC address.
   * A brand-new or factory-reset Araknis AN-320 has its ports set to "Admit Only
     Untagged". A link between switches that carries tagged VLANs then silently drops
     them. The check flags this.

@@ -127,7 +127,11 @@ def blank_port():
     return {"link": None, "speed": "", "stp_role": "", "stp_state": "", "edge_cfg": None,
             "oper_edge": None, "auto_edge": None, "bpdu_rx": None, "transitions": None,
             "pvid": None, "frame_type": "", "untagged": [], "tagged": [], "macs": 0,
-            "neighbor": None}
+            "neighbor": None, "motu": False}
+
+
+# Mark of the Unicorn: the MOTU AVB Switch has no LLDP, so its MAC is the only sign of it
+MOTU_OUI = "00:01:f2"
 
 
 # ===================================================================== ISS
@@ -252,9 +256,11 @@ def parse_iss(out):
                 n["sysname"], n["mgmt_ip"] = name, ip
 
     for line in out.get("show mac-address-table", "").splitlines():
-        m = re.match(r"^\d+\s+[0-9A-Fa-f:]{17}\s+\S+\s+(?:\S+\s+)?((?:Gi|Te|Ex|Fa|po)\S+)\s*$", line.strip())
+        m = re.match(r"^\d+\s+([0-9A-Fa-f:]{17})\s+\S+\s+(?:\S+\s+)?((?:Gi|Te|Ex|Fa|po)\S+)\s*$", line.strip())
         if m:
-            P(m.group(1))["macs"] += 1
+            P(m.group(2))["macs"] += 1
+            if m.group(1).lower().startswith(MOTU_OUI):
+                P(m.group(2))["motu"] = True
 
     rc = out.get("show current running-config", "")
     if re.search(r"Current configuration\s*:\s*0 bytes", rc):
@@ -477,9 +483,11 @@ def parse_fastpath(out):
                 n["mgmt_ip"] = ip
 
     for line in out.get("show mac-addr-table", "").splitlines():
-        m = re.match(r"^\d+\s+[0-9A-Fa-f:]{17}\s+(\d+/\d+(?:/\d+)?)\s", line.strip())
+        m = re.match(r"^\d+\s+([0-9A-Fa-f:]{17})\s+(\d+/\d+(?:/\d+)?)\s", line.strip())
         if m:
-            P(m.group(1))["macs"] += 1
+            P(m.group(2))["macs"] += 1
+            if m.group(1).lower().startswith(MOTU_OUI):
+                P(m.group(2))["motu"] = True
 
     ig = out.get("show igmpsnooping", "")
     d["igmp"] = {"snooping": bool(re.search(r"^Admin Mode\.+\s*Enable", ig, re.M)), "vlans": {}}
