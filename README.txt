@@ -1,4 +1,4 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.3b (beta)
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.4b (beta)
 =====================================================
 
 BETA: PLEASE READ
@@ -133,7 +133,7 @@ Then:
   2  Preview (dry run)  ..........  the exact commands, nothing is sent
   3  Apply  ......................  one switch at a time; shows the commands, waits for you
                                     to type CONFIRM, saves a before/after copy, checks the result
-  4  Add a change by hand  .......  edge ports, VLANs, priority, BPDU Guard, port bounce
+  4  Add a change by hand  .......  edge ports, switch links, VLANs, priority, BPDU Guard, port bounce
   5  Save configuration  .........  makes the switch keep its changes after a reboot
   6  Remove items from the plan
 

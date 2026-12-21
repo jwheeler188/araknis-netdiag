@@ -81,6 +81,8 @@ def commands_for(family, items):
                 L += [f"interface {iss_if(p)}", "spanning-tree portfast", "exit"]
             elif op == "edge_off":
                 L += [f"interface {iss_if(p)}", "no spanning-tree portfast", "exit"]
+            elif op == "switch_link":
+                L += [f"interface {iss_if(p)}", "no spanning-tree portfast", "no spanning-tree auto-edge", "exit"]
             elif op == "frame_all":
                 L += [f"interface {iss_if(p)}", "switchport acceptable-frame-type all", "exit"]
             elif op == "pvid":
@@ -115,6 +117,7 @@ def commands_for(family, items):
             body = {
                 "edge_on": ["spanning-tree edgeport"],
                 "edge_off": ["no spanning-tree edgeport"],
+                "switch_link": ["no spanning-tree edgeport", "no spanning-tree auto-edge"],
                 "frame_all": ["vlan acceptframe all"],
                 "pvid": [f"vlan pvid {int(it.get('value') or 0)}"],
                 "vlan_add_tagged": [f"vlan participation include {it.get('vlan')}", f"vlan tagging {it.get('vlan')}"],
@@ -329,7 +332,7 @@ def apply_switch(site, sw, items, parsed, by_mac, ui):
 def verify(it, p):
     port = p.get("ports", {}).get(it.get("port") or "", {})
     op = it["op"]
-    if op in ("edge_on", "edge_off") and port.get("edge_cfg") is None and p.get("family") == "iss":
+    if op in ("edge_on", "edge_off", "switch_link") and port.get("edge_cfg") is None and p.get("family") == "iss":
         return True, (f"{it['port']}: command accepted. Araknis doesn't report the edge setting of a port "
                       "with no link, so it can't be confirmed until something is plugged in")
     if op == "edge_on":
@@ -340,6 +343,13 @@ def verify(it, p):
         return False, f"{it['port']} still doesn't show as edge - check it in the web page"
     if op == "edge_off":
         return (not port.get("edge_cfg")), f"{it['port']} edge setting " + ("removed" if not port.get("edge_cfg") else "is STILL on")
+    if op == "switch_link":
+        left = [t for t, k in (("edge", "edge_cfg"), ("auto-edge", "auto_edge")) if port.get(k)]
+        if left:
+            return False, f"{it['port']} {' and '.join(left)} still on"
+        if port.get("auto_edge") is None:
+            return True, f"{it['port']} edge is off; the switch doesn't report auto-edge for it, so check that in the web page"
+        return True, f"{it['port']} edge and auto-edge are both off"
     if op == "frame_all":
         ok = "all" in (port.get("frame_type") or "").lower()
         return ok, f"{it['port']} frame type is now \"{port.get('frame_type')}\""

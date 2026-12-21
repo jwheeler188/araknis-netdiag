@@ -4,7 +4,7 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
-> **Beta 0.0.3b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+> **Beta 0.0.4b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
 
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 
@@ -76,7 +76,17 @@ These were made with a demo site and made-up switches (documentation IP addresse
 - SSH (preferred) or Telnet turned on in each switch, and SSH in each AP you want included
 - macOS, Windows or Linux with Python 3.8 or newer
 
-## Install and run
+## Install on a Mac (one line)
+
+Open Terminal, paste this and press Return:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jwheeler188/araknis-netdiag/main/install-mac.sh | bash
+```
+
+It installs the program with its own private Python and puts **Araknis NetDiag** on the Desktop to double-click. No admin password, Homebrew or Xcode tools needed. Run the same line again to update; your sites, backups and reports are left alone.
+
+## Install and run (any system)
 
 1. Download this repository (green **Code** button > **Download ZIP**) and unzip it anywhere.
 2. Start it:

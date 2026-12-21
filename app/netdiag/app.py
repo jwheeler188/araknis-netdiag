@@ -1069,13 +1069,14 @@ def manual_change(site):
         ops.append(("10", "Turn on BPDU Guard"))
     if fam == "iss":
         ops.append(("11", "Set ports' spanning-tree port priority (Araknis support's advice: 0 on all ports)"))
+    ops.append(("12", "Set ports as switch links (edge and auto-edge off)"))
     ops.append(("b", "Back"))
     k = ui.menu(f"What change on {sw}?", ops, clear=False)
     if k == "b":
         return
     opmap = {"1": "edge_on", "2": "edge_off", "3": "vlan_add_tagged", "4": "vlan_remove", "5": "frame_all",
              "6": "pvid", "7": "stp_priority", "8": "bounce", "9": "vlan_add_untagged", "10": "bpduguard_on",
-             "11": "port_priority"}
+             "11": "port_priority", "12": "switch_link"}
     op = opmap[k]
     items = []
     if op == "stp_priority":

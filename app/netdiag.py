@@ -40,6 +40,10 @@ def selftest():
     assert t["others"]["a"][0]["kind"] == "router" and not t["unknown_switches"]["a"], "UniFi gateway not recognised"
     lines, save = actions.commands_for("iss", [{"op": "edge_on", "port": "Gi0/3"}])
     assert "spanning-tree portfast" in lines
+    link = [{"op": "switch_link", "port": "Gi0/1"}]
+    assert "no spanning-tree auto-edge" in actions.commands_for("iss", link)[0]
+    assert "no spanning-tree auto-edge" in actions.commands_for("fastpath", [dict(link[0], port="1/0/1")])[0]
+    assert not actions.verify(link[0], {"ports": {"Gi0/1": {"edge_cfg": False, "auto_edge": True}}})[0]
     print("selftest ok")
 
 

@@ -20,6 +20,7 @@ SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 OP_TEXT = {
     "edge_on": "Make port {port} an edge port (PortFast / edgeport)",
     "edge_off": "Remove the edge setting from port {port}",
+    "switch_link": "Set port {port} as a switch link (edge and auto-edge both off)",
     "frame_all": "Let port {port} accept tagged frames (acceptable-frame-type all)",
     "vlan_add_tagged": "Add VLAN {vlan} to port {port} as tagged",
     "vlan_add_untagged": "Add VLAN {vlan} to port {port} as untagged",
@@ -365,11 +366,12 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
                     add("HIGH", name, f"Uplink {pn} (to {peer} {pport}) is set as an edge port",
                         "Edge ports skip spanning tree's loop check. On a link between switches this "
                         "can cause loops or constant re-convergence. Remove the edge setting.", port=pn,
-                        fixes=[{"op": "edge_off", "switch": name, "port": pn}])
+                        fixes=[{"op": "switch_link", "switch": name, "port": pn}])
                 elif p.get("oper_edge"):
                     add("HIGH", name, f"Uplink {pn} (to {peer}) is currently acting as an edge port",
-                        "Auto-edge has treated a switch link as an end device. Remove auto-edge / edge "
-                        "on this port in the web page.", port=pn)
+                        "Auto-edge has treated a switch link as an end device. Turn edge and auto-edge "
+                        "off on this port.", port=pn,
+                        fixes=[{"op": "switch_link", "switch": name, "port": pn}])
                 if p.get("tagged") and "untagged" in (p.get("frame_type") or "").lower() and "all" not in (p.get("frame_type") or "").lower():
                     add("HIGH", name, f"Uplink {pn} carries tagged VLANs but only accepts untagged frames",
                         f"Frame type is \"{p['frame_type']}\", so VLANs {p['tagged']} are silently dropped "
