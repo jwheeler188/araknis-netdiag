@@ -239,6 +239,8 @@ def reparse_backup(site, st):
                 collect_iss(rp, outputs)
             elif fam == "fastpath":
                 collect_fastpath(rp, outputs)
+            elif fam == "rtk":
+                parsers.an210.collect(rp, outputs)
             new = parsers.parse(fam, outputs)
             new.update({"name": old.get("name"), "ip": old.get("ip"), "family": fam,
                         "stalls": old.get("stalls", 0)})
@@ -430,8 +432,8 @@ def collect_one(site, sw, folder, progress=None):
         return name, None, f"connection failed: {e}"
     try:
         fam = sw.get("family") or detect(r.cli)
-        if fam == "unknown":
-            fam = detect(r.cli)
+        if fam == "unknown" or (fam == "iss" and parsers.an210.is_rtk(r.cli.run("show spanning-tree", timeout=40))):
+            fam = detect(r.cli)          # an AN-210 / AN-310 saved as the wrong type
         cmds = parsers.COMMANDS.get(fam)
         if not cmds:
             return name, None, ("this doesn't look like a supported Araknis or Netgear switch "
@@ -448,6 +450,8 @@ def collect_one(site, sw, folder, progress=None):
             collect_iss(r, outputs, progress, name)
         if fam == "fastpath":
             collect_fastpath(r, outputs)
+        if fam == "rtk":
+            parsers.an210.collect(r, outputs, progress, name)
         if r.stalls:
             r.raw.insert(2, f"# NOTE: the session stalled {r.stalls} time(s) and was re-opened. On a VPN this "
                             "usually means the tunnel drops large packets (lower the VPN MTU).")

@@ -51,6 +51,26 @@ def selftest():
         assert parsers.parse(fam, {cmd: line})["ports"][port]["motu"], "MOTU MAC not recognised"
     motu = dict(iss, name="a", ip="10.0.0.1", ports={"Gi0/3": dict(iss["ports"]["Gi0/3"], motu=True)})
     assert edge_ports(motu) == [], "MOTU switch suggested as edge"
+    # AN-210 / AN-310: their own command set, ports named gi1, and never changed by this tool
+    stp = ("Spanning tree enabled mode RSTP\n  Root ID    Priority    4096\n             Address     14:3f:c3:00:00:01\n"
+           "             Port        gi1\n  Bridge ID  Priority    32768\n             Address     14:3f:c3:00:00:09\n"
+           "  Number of topology changes 3 last change occurred 65:29:51 ago\n"
+           "  Name     State   Prio.Nbr   Cost    Sts   Role EdgePort       Type\n"
+           "     gi1  enabled   128.1     20000   Frw   Root      Yes P2P (RSTP)\n"
+           "     gi2  enabled   128.2     20000   Frw   Desg      Yes P2P (RSTP)\n")
+    assert transport.classify(stp) == "rtk", "AN-210/310 not recognised"
+    r = parsers.parse("rtk", {"show spanning-tree": stp, "show mac address-table":
+                              "    1 | 00:01:F2:00:00:01 |      Dynamic      | gi2 \n"})
+    assert r["stp"]["tc_count"] == 3 and r["stp"]["tc_since_s"] == 235791 and r["stp"]["root_port"] == "gi1"
+    assert r["ports"]["gi2"]["stp_state"] == "Forwarding" and r["ports"]["gi2"]["motu"]
+    for it in ({"op": "stp_priority", "value": 4096}, {"op": "edge_on", "port": "gi2"}):
+        assert actions.check_item(it, r, {}) == parsers.an210.NO_CHANGES, "AN-210/310 change not blocked"
+    try:
+        actions.commands_for("rtk", [{"op": "stp_priority", "value": 4096}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("built change commands for an AN-210/310")
     lines, save = actions.commands_for("iss", [{"op": "edge_on", "port": "Gi0/3"}])
     assert "spanning-tree portfast" in lines
     link = [{"op": "switch_link", "port": "Gi0/1"}]

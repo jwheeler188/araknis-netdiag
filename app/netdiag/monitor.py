@@ -36,6 +36,8 @@ def _port_from_id(pid, ports):
 
 
 def _poll(cli, fam, ports=None):
+    if fam == "rtk":
+        return parsers.an210.poll(cli)
     out = {}
     for cmd, stop in parsers.MONITOR[fam]:
         out[cmd] = cli.run(cmd, timeout=40, stop=re.compile(stop) if stop else None)
@@ -78,9 +80,9 @@ def _poll(cli, fam, ports=None):
     return r
 
 
-CPU_CMD = {"fastpath": "show process cpu", "iss": "show system utilization"}
+CPU_CMD = {"fastpath": "show process cpu", "iss": "show system utilization", "rtk": parsers.an210.CPU_CMD}
 # CPU event thresholds: FASTPATH = 1-minute average, ISS = instant reading
-CPU_ALERT = {"fastpath": 80, "iss": 95}
+CPU_ALERT = {"fastpath": 80, "iss": 95, "rtk": 95}
 
 
 def _cpu(cli, fam):

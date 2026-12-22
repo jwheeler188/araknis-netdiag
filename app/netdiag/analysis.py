@@ -727,6 +727,8 @@ def analyse(snap, site_switches=None, unreachable=None, stamp=None, monitor=None
                           -(f["last"].timestamp()) if f["last"] else 0, f["switch"] or "", f["port"] or ""))
     for i, f in enumerate(F, 1):
         f["id"] = f"F{i:02d}"
+        # AN-210 / AN-310 are read-only here: never offer an automatic fix for them
+        f["fixes"] = [x for x in f["fixes"] if snap.get(x["switch"], {}).get("family") != "rtk"]
     return topo, F
 
 

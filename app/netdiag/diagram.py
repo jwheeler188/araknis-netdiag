@@ -367,6 +367,8 @@ def build(site_name, snap, topo, findings, backup_stamp, unreachable=None, monit
             edge = "yes" if p.get("edge_cfg") else ("no" if p.get("edge_cfg") is False else "?")
             if p.get("edge_cfg") and p.get("oper_edge") is False and p.get("link"):
                 edge = "set, not active"
+            if d.get("family") == "rtk" and p.get("oper_edge") is not None:
+                edge = "active" if p["oper_edge"] else "no"
             flag = issues_by_port.get((n, pn))
             rows.append(
                 f'<tr><td>{"<b>" if flag else ""}{E(pn)}{"</b>" if flag else ""}</td>'

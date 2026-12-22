@@ -103,7 +103,13 @@ class _SSH:
                                 timeout=timeout, banner_timeout=timeout, auth_timeout=timeout,
                                 look_for_keys=False, allow_agent=False)
         except paramiko.AuthenticationException:
-            raise LoginError("the switch rejected the username or password")
+            self.client.close()
+            self.client = self._onscreen_login(paramiko, host, port, user, timeout)
+            self.chan = self.client.open_session(timeout=timeout)
+            self.chan.get_pty(width=250, height=2000)
+            self.chan.invoke_shell()
+            self.chan.settimeout(0.3)
+            return
         except (paramiko.SSHException, EOFError, ConnectionResetError) as e:
             if "banner" in str(e).lower() or isinstance(e, (EOFError, ConnectionResetError)):
                 raise NoSSHBanner("the switch's SSH service accepted the connection but never answered "
@@ -111,6 +117,24 @@ class _SSH:
             raise LoginError(f"SSH failed: {e}")
         self.chan = self.client.invoke_shell(width=250, height=2000)
         self.chan.settimeout(0.3)
+
+    @staticmethod
+    def _onscreen_login(paramiko, host, port, user, timeout):
+        """Some switches (AN-210 / AN-310) refuse the password at the SSH step, let the session
+        open without one, and then ask for Username / Password on screen (see CLI._login)."""
+        t = None
+        try:
+            t = paramiko.Transport(socket.create_connection((host, port), timeout=timeout))
+            t.banner_timeout = t.auth_timeout = timeout
+            t.start_client(timeout=timeout)
+            t.auth_none(user)
+            if t.is_authenticated():
+                return t
+        except (paramiko.SSHException, EOFError, OSError):
+            pass
+        if t is not None:
+            t.close()
+        raise LoginError("the switch rejected the username or password")
 
     def recv(self):
         try:
@@ -341,6 +365,9 @@ def classify(text):
     fastpath = Araknis AN-9xx / Netgear M4xxx (dotted '.....' fields)
     iss      = Araknis AN-2xx/3xx/4xx ('Root Id  Priority ...' block)"""
     low = text.lower()
+    from .an210 import is_rtk
+    if is_rtk(text):
+        return "rtk"
     if re.search(r"(topology change count|designated root|bridge priority)\s*\.{3,}", low) \
             or "fastpath" in low:
         return "fastpath"

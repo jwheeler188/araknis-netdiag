@@ -4,7 +4,7 @@ A menu-driven terminal tool for finding the spanning-tree, VLAN and broadcast pr
 
 Point it at your switches, back them up, and it tells you in plain English what looks wrong, how recently it happened, and what to do about it. Everything in **Diagnostics** is read-only. Changes live in a separate **Actions** menu behind a warning, and nothing is sent to a switch until you've seen the exact commands and typed `CONFIRM`.
 
-> **Beta 0.0.5b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
+> **Beta 0.0.6b.** Backups, the spanning-tree summary, the port view and monitor mode work well. The **analysis** (problem check and suggested fixes) and the **network / apply plan** screens are still being perfected: a finding can be wrong, missing or ranked too high or too low, and a suggested fix may not suit your network. Treat findings as pointers, check the plan and the exact commands (Actions > 2, dry run) yourself before applying anything, and please open an issue for anything that looks wrong.
 
 > **Not affiliated with Araknis, Snap One or Netgear.** This is an independent tool written by an integrator. Use it at your own risk, and back up your switch configurations before applying any change.
 
@@ -70,7 +70,8 @@ These were made with a demo site and made-up switches (documentation IP addresse
 
 ## Works with
 
-- Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
+- Araknis AN-220 / AN-320 / AN-420 switches
+- Araknis AN-210 / AN-310 switches (firmware 1.3.x, ports named gi1, gi2 ...): **read-only**. NetDiag checks them but never changes them, and doesn't read their event log
 - Araknis AN-9xx (including newer AN-920 firmware) and Netgear M4250 / M4350
 - Araknis access points (AN-830, AN-820-AP-I, AN-520-AP-O and others with the Araknis SSH menu), optional
 - SSH (preferred) or Telnet turned on in each switch, and SSH in each AP you want included

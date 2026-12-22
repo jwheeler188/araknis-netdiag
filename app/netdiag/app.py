@@ -353,12 +353,14 @@ def test_logins(site):
                 o = cli.run("show version", timeout=20)
                 m = re.search(r"Machine Model\.+\s*(.+)", o)
                 model = m.group(1).strip() if m else "FASTPATH"
+            elif fam == "rtk":
+                model = "Araknis AN-210/310"
             fb = getattr(cli, "fell_back", False)
             cli.close()
             s["family"], s["model"] = fam, model
             if fb:
                 fell_back.append(s)
-            label = {"iss": "Araknis AN-2xx/3xx/4xx command set", "fastpath": "FASTPATH command set (Araknis AN-9xx / Netgear)"}.get(fam, "UNKNOWN command set")
+            label = {"iss": "Araknis AN-2xx/3xx/4xx command set", "fastpath": "FASTPATH command set (Araknis AN-9xx / Netgear)", "rtk": "AN-210/310 command set, read-only"}.get(fam, "UNKNOWN command set")
             ui.ok(f"      OK  - {model}  ({label})" + ("  - over TELNET, SSH isn't answering" if s in fell_back else ""))
             if fam == "unknown":
                 ui.warn("      This switch didn't answer like a supported model. It will be skipped in checks.")
@@ -570,10 +572,12 @@ def port_view(site):
             o = nb[pn]
             conn = f"{o['kind'].upper()} {o.get('sysname') or o['chassis']}"
         else:
-            conn = f"{p.get('macs')} MAC(s)" if p.get("macs") else ""
+            conn = " - ".join(x for x in (p.get("desc"), f"{p.get('macs')} MAC(s)" if p.get("macs") else "") if x)
         edge = "yes" if p.get("edge_cfg") else ("no" if p.get("edge_cfg") is False else "?")
         if p.get("edge_cfg") and d.get("family") == "iss" and p.get("link") and p.get("oper_edge") is False:
             edge = "pending"
+        if d.get("family") == "rtk" and p.get("oper_edge") is not None:
+            edge = "active" if p["oper_edge"] else "no"
         rows.append({"port": pn, "link": (p.get("speed") or "up") if p.get("link") else "down",
                      "stp": f"{p.get('stp_role', '')} {p.get('stp_state', '')}".strip(), "edge": edge,
                      "pvid": p.get("pvid") or "", "untag": ",".join(map(str, p.get("untagged", []))),
@@ -589,7 +593,7 @@ def port_view(site):
                         ("pvid", "PVID"), ("untag", "Untagged"), ("tag", "Tagged"), ("frame", "Accepts"),
                         ("conn", "Connected to"), ("flag", "Flag")])
     legend = ("\nEdge: yes = edge/PortFast set, pending = set but waits for the link to bounce (Araknis), "
-              "no = not set.\nFlag: the most serious finding on that port (see 'Check for problems').")
+              "no = not set.\nOn AN-210/310: active / no = what the port is doing right now.\nFlag: the most serious finding on that port (see 'Check for problems').")
     ui.clear()
     ui.page(head + "\n" + body + "\n" + legend, f"PORTS, VLANS AND SPANNING TREE  (backup {st})")
 
@@ -1056,6 +1060,10 @@ def manual_change(site):
     sw = names[ui.ask_int("Which switch", 1, 1, len(names)) - 1]
     d = snap[sw]
     fam = d.get("family")
+    if fam == "rtk":
+        ui.warn(actions.parsers.an210.NO_CHANGES + ".")
+        ui.pause()
+        return
     ops = [("1", "Make ports edge ports (PortFast / edgeport)"),
            ("2", "Remove the edge setting from ports"),
            ("3", "Add a VLAN to ports as TAGGED"),
@@ -1136,6 +1144,9 @@ def save_switch(site):
         return
     try:
         cli = site.connect(s)
+        if actions.parsers.an210.is_rtk(cli.run("show spanning-tree", timeout=40)):
+            cli.close()
+            raise RuntimeError(actions.parsers.an210.NO_CHANGES)
         o = cli.run(cmd, timeout=90, answer_confirm="y")
         cli.close()
         with open(site.path("changes", f"{core.stamp()}_{core.safe_name(s['name'])}_save.txt"), "w") as fh:

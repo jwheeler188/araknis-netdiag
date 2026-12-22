@@ -33,7 +33,9 @@ def _read(cli, fam, ports):
     """{port: (count, time_read)} for the given ports."""
     res = {}
     for pn in ports:
-        if fam == "iss":
+        if fam == "rtk":
+            v = parsers.an210.rx_broadcasts(cli.run(f"show interfaces {pn}", timeout=25))
+        elif fam == "iss":
             if pn[:2] not in ISS_TYPE:
                 continue
             o = cli.run(f"show interfaces {ISS_TYPE[pn[:2]]} {pn[2:]} counters", timeout=25)

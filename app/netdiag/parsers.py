@@ -52,6 +52,9 @@ COMMANDS = {
     ],
 }
 
+from . import an210
+COMMANDS["rtk"] = an210.COMMANDS        # Araknis AN-210 / AN-310 (read-only)
+
 # Short commands used by monitor mode (STP only).
 MONITOR = {
     "iss": [("show spanning-tree", None),
@@ -672,6 +675,8 @@ def parse_cpu(family, out):
     """{pct, window, samples, mem_pct, mem_free_kb, top: [[task, pct]]} or None.
     FASTPATH gives true 5 s / 60 s / 5 min averages. ISS (AN-320) only gives an instant
     reading, so core.collect_iss takes several and they are averaged here."""
+    if family == "rtk":
+        return an210.cpu(out)
     if family == "fastpath":
         o = out.get("show process cpu", "") or ""
         t = re.search(r"Total CPU Utilization\s+([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%", o)
@@ -717,8 +722,8 @@ def parse_cpu(family, out):
 
 def parse(family, out):
     try:
-        if family in ("iss", "fastpath"):
-            d = parse_iss(out) if family == "iss" else parse_fastpath(out)
+        if family in ("iss", "fastpath", "rtk"):
+            d = an210.parse(out) if family == "rtk" else parse_iss(out) if family == "iss" else parse_fastpath(out)
             try:
                 d["cpu"] = parse_cpu(family, out)
             except Exception:

@@ -1,4 +1,4 @@
-ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.5b (beta)
+ARAKNIS NETWORK DIAGNOSTIC  -  version 0.0.6b (beta)
 =====================================================
 
 BETA: PLEASE READ
@@ -42,14 +42,17 @@ What it does
     your own computer (VPN profile MTU).
 
 Works with
-  * Araknis AN-2xx / AN-3xx / AN-4xx switches (AN-310, AN-320, AN-420, ...)
+  * Araknis AN-220 / AN-320 / AN-420 switches
+  * Araknis AN-210 / AN-310 switches (firmware 1.3.x, ports named gi1, gi2 ...):
+    READ-ONLY. The tool checks them but never changes them, and doesn't read their
+    event log. Edge is what the port is doing now, not its setting.
   * Araknis AN-9xx (including newer AN-920 firmware) and Netgear M4250 / M4350 switches
   * Araknis access points (AN-830, AN-520 and others with the Araknis SSH menu).
     Optional: switches are checked without them.
   * SSH (preferred) or Telnet has to be turned on in each switch, and SSH in each AP
     you want included.
   * PoE readings: Araknis AN-9xx / Netgear (FASTPATH) PoE switches. Not yet on
-    AN-2xx/3xx/4xx PoE models.
+    AN-220/320/420 PoE models.
   * Mac, Windows or Linux, with Python 3.8 or newer (the installer checks this).
 
 

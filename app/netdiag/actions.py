@@ -72,6 +72,8 @@ def iss_if(port):
 
 def commands_for(family, items):
     """Return (config lines, save command) for the items on one switch."""
+    if family == "rtk":
+        raise ValueError(parsers.an210.NO_CHANGES)
     L = []
     if family == "iss":
         L.append("configure terminal")
@@ -136,6 +138,8 @@ def check_item(item, parsed, uplinks):
     op, port = item["op"], item.get("port")
     if parsed is None:
         return "no backup of this switch to check against - run a backup first"
+    if parsed.get("family") == "rtk":
+        return parsers.an210.NO_CHANGES
     if port:
         if port not in parsed.get("ports", {}):
             return f"port {port} doesn't exist on this switch"
@@ -235,6 +239,10 @@ def apply_switch(site, sw, items, parsed, by_mac, ui):
         if not fam:
             from .core import detect
             fam = detect(cli)
+        # ask the switch itself too, in case it was saved as the wrong type
+        if fam == "rtk" or parsers.an210.is_rtk(cli.run("show spanning-tree", timeout=40)):
+            ui.warn("  " + parsers.an210.NO_CHANGES + ". Nothing was sent.")
+            return [(it, "blocked", parsers.an210.NO_CHANGES) for it in items]
         ui.info("Checking which ports link to other switches right now (LLDP) ...")
         ups = live_uplinks(cli, fam, by_mac)
         ok_items = []
